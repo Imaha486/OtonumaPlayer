@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="res">
+      <UniqueIdentifier>{21BDBC29-9CAF-4F25-8D45-636B38228DA2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src">
+      <UniqueIdentifier>{59C0ED59-132B-4181-AC54-AB5C664881F6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\app">
+      <UniqueIdentifier>{FA6015C3-3D5D-434E-9F91-5C03C1B91DA6}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\backend">
+      <UniqueIdentifier>{A76754E9-AA87-4692-81B2-36E8EEE517AC}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\common">
+      <UniqueIdentifier>{0874CE13-02B9-4978-AC98-A17FBA588810}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\decode">
+      <UniqueIdentifier>{54260250-8B9E-4451-93E6-8487B726561F}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\engine">
+      <UniqueIdentifier>{F53DD6C5-109C-4C92-BA1D-87A8FF8475DD}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\player">
+      <UniqueIdentifier>{E1E98450-2D7C-4929-957C-E755D65ACAE3}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\app\main.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\app\settings_dlg.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\player\player.cpp">
+      <Filter>src\player</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\source.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_flac.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_wav.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_dsd.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\engine\util.cpp">
+      <Filter>src\engine</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\backend\backend_common.cpp">
+      <Filter>src\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\backend\be_null.cpp">
+      <Filter>src\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\backend\be_wasapi.cpp">
+      <Filter>src\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\backend\be_ks.cpp">
+      <Filter>src\backend</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\backend\be_asio.cpp">
+      <Filter>src\backend</Filter>
+    </ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\src\app\app.h">
+      <Filter>src\app</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\player\player.h">
+      <Filter>src\player</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\decode\decoder.h">
+      <Filter>src\decode</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\decode\dr_flac.h">
+      <Filter>src\decode</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\engine\ring.h">
+      <Filter>src\engine</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\engine\util.h">
+      <Filter>src\engine</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\backend\backend.h">
+      <Filter>src\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\backend\backend_util.h">
+      <Filter>src\backend</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\common\bs_common.h">
+      <Filter>src\common</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\common\asio_abi.h">
+      <Filter>src\common</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="..\res\app.rc">
+      <Filter>res</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="..\res\app.ico">
+      <Filter>res</Filter>
+    </Image>
+  </ItemGroup>
+</Project>

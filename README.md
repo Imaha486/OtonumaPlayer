@@ -1,0 +1,61 @@
+# OtonumaPlayer
+
+**FLAC / DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー** (Windows 10 / 11、x64)。
+
+![OtonumaPlayer の画面。左が再生中のウインドウ、右が「出力と音質の設定」](docs/screenshot.png)
+
+ダウンロードは [Releases](https://github.com/Imaha486/OtonumaPlayer/releases) から。
+
+見た目は Media Player Classic のような Win32 そのままの小さなウインドウです。ライブラリ管理もアルバム画像もありません。その代わり、USB-DAC への渡し方は [OtonumaASIO](https://github.com/Imaha486/OtonumaASIO) と同じ出力部で細かく調整できます。
+
+A minimal Win32 audio player for FLAC and DSD: double-click a file and it plays, bit-perfect, through WASAPI exclusive, Kernel Streaming or ASIO, with detailed control over how data is handed to the DAC.
+
+## 特徴
+
+- 対応形式: FLAC / WAV / DSF / DFF (非圧縮)
+- 出力方式: WASAPI 排他 / Kernel Streaming (パケット・WaveRT) / ASIO (ネイティブ DSD・DoP)
+- 音量 100% のときはビットパーフェクト (リサンプル・ディザなし)
+- 受け渡し周期 (1〜1000 Hz)、駆動方式、先読みバッファ、スレッド優先度、CPU コア固定、タイマー分解能、メモリ再生などを調整可能
+- フォルダや複数ファイルを開くとトラックリストを表示 (ダブルクリックで選曲)
+- 連続再生 (同じレートの曲はギャップレス)
+- インストール不要・単体 EXE。設定は EXE と同じフォルダの `OtonumaPlayer.ini`
+
+## 操作
+
+| 操作 | キー / マウス |
+|---|---|
+| 再生 / 一時停止 | Space、黒い欄をクリック |
+| 停止 | `.` |
+| 10 秒戻る / 進む | ← / → |
+| 音量 | ↑ / ↓、マウスホイール |
+| 前 / 次のファイル | PageUp / PageDown |
+| 開く | Ctrl+O、ファイルやフォルダをドロップ |
+| リストの曲を再生 | 行をダブルクリック、Enter |
+| 出力と音質の設定 | O |
+
+詳しい使い方と各設定の意味は [docs/manual.html](docs/manual.html) にあります。
+
+## ビルド
+
+Visual Studio 2026 (C++ によるデスクトップ開発) で `OtonumaPlayer.sln` を開き、`Release | x64` でビルドします。`bin\x64\Release\OtonumaPlayer.exe` ができます。外部ライブラリは不要です。
+
+CMake でもビルドできます。
+
+```
+cmake -B build -A x64
+cmake --build build --config Release
+```
+
+## 構成
+
+```
+src/app      ウインドウ・操作・設定ダイアログ
+src/player   再生エンジン (デコード → リングバッファ → 出力)
+src/decode   FLAC (dr_flac) / WAV / DSF / DFF の読み取り
+src/backend  出力 (WASAPI 排他 / KS / ASIO)。OtonumaASIO と共通
+src/engine   リングバッファ・タイマーなどの小物
+```
+
+## ライセンス
+
+MIT License。FLAC の読み取りには [dr_flac](https://github.com/mackron/dr_libs) (David Reid、public domain / MIT-0) を使っています。ASIO のインターフェース定義は Steinberg SDK を使わない自前のものです。ASIO は Steinberg Media Technologies GmbH の商標です。

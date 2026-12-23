@@ -1,0 +1,61 @@
+// decoder.h - 音楽ファイルの読み取り (FLAC / WAV / DSF / DFF)
+#pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <stdint.h>
+#include <string>
+#include <memory>
+
+// ファイルの読み口。メモリに全部読み込む方式と、その都度読む方式がある。
+class ByteSource {
+public:
+    virtual ~ByteSource() {}
+    virtual size_t read(void* dst, size_t n) = 0;
+    virtual bool seek(uint64_t pos) = 0;
+    virtual uint64_t tell() const = 0;
+    virtual uint64_t size() const = 0;
+    virtual bool in_memory() const = 0;
+};
+
+// toMemory: ファイル全体をメモリに読み込む (lockMem なら物理メモリに固定を試みる)
+// memLimit を超える大きさのファイルは、toMemory でもその都度読む方式になる。
+std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemory, bool lockMem,
+                                           uint64_t memLimit, std::wstring& err);
+
+struct SrcInfo {
+    bool dsd = false;
+    double rate = 0;          // PCM: サンプルレート / DSD: 1bit のレート (2822400 など)
+    int channels = 2;
+    int bits = 16;            // PCM の量子化ビット数 (DSD は 1)
+    bool isFloat = false;
+    uint64_t total = 0;       // PCM: フレーム数 / DSD: チャンネルあたりのバイト数 (1 バイト = 8 サンプル)
+    std::wstring codec;       // "FLAC" "WAV" "DSF" "DFF"
+    std::wstring title, artist, album;
+    // 再生位置の単位 (PCM: 1 フレーム, DSD: 1 バイト) が 1 秒にいくつあるか
+    double units_per_sec() const { return dsd ? rate / 8.0 : rate; }
+};
+
+class Decoder {
+public:
+    virtual ~Decoder() {}
+    virtual const SrcInfo& info() const = 0;
+    // PCM: 上位詰め 32bit・インターリーブ (チャンネル数はファイルのまま)。読めたフレーム数を返す。
+    virtual size_t read_pcm(int32_t* out, size_t frames) { (void)out; (void)frames; return 0; }
+    // DSD: 1 バイト = 8 サンプル (古いサンプルが上位ビット)・チャンネルごとにインターリーブ。
+    //      読めた「チャンネルあたりのバイト数」を返す。
+    virtual size_t read_dsd(uint8_t* out, size_t bytesPerCh) { (void)out; (void)bytesPerCh; return 0; }
+    virtual bool seek(uint64_t unit) = 0;
+};
+
+// 拡張子ではなく中身で判定して開く
+std::unique_ptr<Decoder> op_open_decoder(std::unique_ptr<ByteSource> src, std::wstring& err);
+
+Decoder* op_new_flac(std::unique_ptr<ByteSource>& src, std::wstring& err);
+Decoder* op_new_wav(std::unique_ptr<ByteSource>& src, std::wstring& err);
+Decoder* op_new_dsf(std::unique_ptr<ByteSource>& src, std::wstring& err);
+Decoder* op_new_dff(std::unique_ptr<ByteSource>& src, std::wstring& err);
+
+// 対応する拡張子か (関連付け・フォルダ内の次の曲探しに使う)
+bool op_is_supported_ext(const std::wstring& path);
