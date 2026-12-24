@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OtonumaPlayer Manual</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1c1c1c; --bg:#fafafa; --sub:#5a5a5a; --line:#d0d0d0; --box:#f0f0f0; --acc:#1a5fb4; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#e4e4e4; --bg:#161616; --sub:#a0a0a0; --line:#3a3a3a; --box:#222; --acc:#78aeed; } }
+  body { font-family: "Segoe UI", sans-serif; color: var(--fg); background: var(--bg); line-height: 1.65; margin: 0; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 20px 80px; }
+  h1 { font-size: 1.7em; margin: 0.4em 0 0.1em; }
+  h2 { font-size: 1.3em; margin-top: 2.2em; padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.05em; margin-top: 1.6em; }
+  p.lead { color: var(--sub); margin-top: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
+  th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--box); white-space: nowrap; }
+  code, kbd { font-family: Consolas, monospace; background: var(--box); padding: 1px 5px; border-radius: 3px; }
+  kbd { border: 1px solid var(--line); }
+  .note { background: var(--box); border-left: 4px solid var(--acc); padding: 10px 14px; margin: 1em 0; }
+  .param { border: 1px solid var(--line); border-radius: 4px; padding: 4px 14px 8px; margin: 1em 0; }
+  .param h3 { margin-top: 0.7em; }
+  .meta { color: var(--sub); font-size: 0.92em; }
+  nav ul { columns: 2; padding-left: 1.2em; }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+<main>
+<h1>OtonumaPlayer Manual</h1>
+<p class="lead">Version 1.3.0 / A plain audio player that plays FLAC and DSD the moment you double-click</p>
+
+<nav>
+<ul>
+  <li><a href="#about">What it is</a></li>
+  <li><a href="#start">Getting started</a></li>
+  <li><a href="#keys">Controls</a></li>
+  <li><a href="#list">Track list, gapless, CUE</a></li>
+  <li><a href="#screen">Reading the screen</a></li>
+  <li><a href="#out">Output methods</a></li>
+  <li><a href="#priority">Device presets</a></li>
+  <li><a href="#params">Settings</a></li>
+  <li><a href="#templates">Tuning templates</a></li>
+  <li><a href="#taste">Tuning by ear</a></li>
+  <li><a href="#volume">Volume and bit-perfect output</a></li>
+  <li><a href="#dsd">DSD</a></li>
+  <li><a href="#limits">Limitations</a></li>
+  <li><a href="#trouble">Troubleshooting</a></li>
+  <li><a href="#build">Building</a></li>
+</ul>
+</nav>
+
+<h2 id="about">What it is</h2>
+<p>A player that opens audio files and plays them, and nothing more. There is no library, no album art and no equalizer. It is about as small as Media Player Classic and uses the same kind of keyboard controls.</p>
+<p>The part that hands data to a USB DAC, however, is the same one used in OtonumaASIO. You can choose the output method (WASAPI exclusive, Kernel Streaming, ASIO), how much data is handed over at a time, and how the output thread is woken and prioritized.</p>
+<ul>
+  <li>Formats: <b>FLAC</b>, <b>WAV</b>, <b>DSF</b>, <b>DFF</b> (uncompressed), <b>CUE sheets</b> (BIN+CUE, WAV/FLAC+CUE)</li>
+  <li>At 100% volume, the file's data reaches the DAC without a single bit changed (no resampling)</li>
+  <li>Devices that cannot be driven that way, such as Bluetooth headsets, are played through the Windows mixer (WASAPI shared), like an ordinary player</li>
+  <li>No installation. One EXE; settings are stored in <code>OtonumaPlayer.ini</code> in the same folder</li>
+  <li>The interface is available in Japanese and English (<b>Settings &gt; Language</b>)</li>
+</ul>
+
+<h2 id="start">Getting started</h2>
+<ol>
+  <li>Unzip to any folder and run <code>OtonumaPlayer.exe</code>. On the first run it asks for the display language.</li>
+  <li>It plays as it is. Initially, device preset #1 is WASAPI exclusive and #2 is WASAPI shared, both on the Windows default device. A USB DAC is opened in exclusive mode; a device that cannot be opened that way (a Bluetooth headset, for example) falls back to shared mode automatically.</li>
+  <li>To choose a DAC or another method, open <b>Settings &gt; Output and Sound Settings</b> (<kbd>O</kbd>), adjust while a track is playing, press "Try settings", and when it plays press "Save #1" (see <a href="#priority">Device presets</a>).</li>
+  <li>Run <b>Settings &gt; Associate FLAC / WAV / DSF / DFF</b>. From then on, double-clicking an audio file starts playback.</li>
+</ol>
+<div class="note">
+  If another app is already the default for an extension, Windows does not let an app change that. Right-click a file, choose "Open with" &gt; "Choose another app", pick OtonumaPlayer and press "Always". The association is written for the current user only (HKCU) and can be undone with "Remove File Associations".
+</div>
+<p>If OtonumaPlayer is already running when you double-click another file, no new window opens; the running one switches to that track.</p>
+
+<h2 id="keys">Controls</h2>
+<table>
+  <tr><th>Action</th><th>Keyboard</th><th>Mouse</th></tr>
+  <tr><td>Play / pause</td><td><kbd>Space</kbd></td><td>Click the black area, the play / pause buttons</td></tr>
+  <tr><td>Stop (back to the start)</td><td><kbd>.</kbd></td><td>Stop button</td></tr>
+  <tr><td>Back / forward 10 s</td><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Rewind / fast-forward buttons</td></tr>
+  <tr><td>Jump to a position</td><td><kbd>Home</kbd> for the start</td><td>Click (jumps at once) or drag the seek bar</td></tr>
+  <tr><td>Volume up / down</td><td><kbd>Up</kbd> / <kbd>Down</kbd> (5% steps)</td><td>Wheel, the wedge at the lower right</td></tr>
+  <tr><td>Mute</td><td><kbd>Ctrl</kbd>+<kbd>M</kbd></td><td>Speaker icon</td></tr>
+  <tr><td>Previous / next file</td><td><kbd>PageUp</kbd> / <kbd>PageDown</kbd></td><td>Previous / next buttons</td></tr>
+  <tr><td>Open files</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd> (multiple selection allowed)</td><td>Drop files or a folder on the window</td></tr>
+  <tr><td>Play a track in the list</td><td><kbd>Enter</kbd> (selected track)</td><td>Double-click a row</td></tr>
+  <tr><td>Output and sound settings</td><td><kbd>O</kbd></td><td>Settings menu</td></tr>
+  <tr><td>Show / hide details</td><td><kbd>Ctrl</kbd>+<kbd>I</kbd></td><td>View menu</td></tr>
+  <tr><td>Always on top</td><td><kbd>Ctrl</kbd>+<kbd>A</kbd></td><td>View menu</td></tr>
+</table>
+<p>The media keys on your keyboard (play, stop, next, previous) work too. "Previous file" returns to the start of the current track when pressed more than 3 seconds in.</p>
+
+<h2 id="list">Track list, gapless playback, CUE sheets</h2>
+<h3>Opening several tracks</h3>
+<p>When two or more tracks are opened in any of these ways, a track list appears in the lower half of the black area.</p>
+<ul>
+  <li>Drop a folder on the window (all supported files in it, including subfolders)</li>
+  <li>Drop a CUE file (or the BIN with the same name as a CUE)</li>
+  <li>Drop several files, or select several in "Open"</li>
+  <li>Select several files in Explorer and open them</li>
+  <li>Drop a folder on the <code>OtonumaPlayer.exe</code> icon</li>
+</ul>
+<p>Files are sorted by name the way Explorer does (numbers compared as numbers); within a folder, files come first and subfolders after. <b>Click a row to select it, double-click to play it.</b> <kbd>Enter</kbd> also plays the selected track. The playing track is shown in bold yellow with a play mark. When the list does not fit, the wheel scrolls it while the pointer is over the list (elsewhere the wheel is volume). If only a few rows would be visible, the window grows taller when the list is opened.</p>
+<p>While a list exists, "Previous / next file" and the automatic advance at the end of a track follow the list. With a single track open there is no list; clicking the black area is play / pause, and "Previous / next file" moves to the neighbouring files in the same folder.</p>
+
+<h3 id="gapless">Gapless playback</h3>
+<p>With <b>Playback &gt; Continue to Next Track</b> checked (the default), playback moves on automatically when a track ends. If the next track has the same sample rate, the two are joined without a single sample of gap.</p>
+<ol>
+  <li>When a track starts playing, <b>the next one is opened in the background</b> (with memory play on, the whole file is read in as well).</li>
+  <li>When the current track's data has been read to the end, the output to the DAC stays open and the next track's data is appended to the same buffer. To the DAC it is one unbroken stream.</li>
+  <li>Once playback has moved to the next track, the one after it starts being opened.</li>
+</ol>
+<p>Live albums and medleys whose tracks run into each other play without a break. Nothing is done to the audio at the join.</p>
+<p>A break occurs only <b>when the next track has a different sample rate</b> or <b>when switching between PCM and DSD</b>: the DAC has to change mode, so the output is reopened (the next track is already open, so the wait is only the DAC's switch and the "start silence"). When you pick a track yourself, it switches at once.</p>
+
+<h3 id="cue">CUE sheets (BIN+CUE, WAV/FLAC+CUE)</h3>
+<p>Drop a CUE file, or choose it in "Open", and its audio tracks are listed one by one. If you drop only a BIN, the CUE with the same name is used. When a folder is dropped, any CUE is expanded into tracks and the BIN or FLAC it points to is not listed a second time.</p>
+<ul>
+  <li><b>BIN+CUE</b>: a raw CD image (44.1 kHz / 16 bit). Audio tracks are extracted even when data tracks are mixed in, as on game CDs.</li>
+  <li><b>WAV+CUE / FLAC+CUE</b>: a whole album in one file, hi-res included. If the file named in the CUE is missing, the same name with another extension is tried (the sheet says wav but the file is flac, and so on).</li>
+  <li>CUE sheets with one file per track are supported too.</li>
+  <li>UTF-8 and the Windows default code page (Shift_JIS on Japanese systems) are detected automatically. TITLE and PERFORMER are shown as title and artist.</li>
+</ul>
+<p><b>Pregaps</b>: each track runs from its INDEX 01 to just before the next track's INDEX 01. The pregap between tracks (INDEX 00 to INDEX 01) therefore belongs to <b>the end of the previous track</b>, exactly as a CD player divides a disc. Played straight through, not a sample is lost and the pauses are the same as on the CD. A track chosen directly starts at its INDEX 01.</p>
+<p><b>Settings &gt; Reproduce CUE pregaps</b> (on by default) controls two things.</p>
+<table>
+  <tr><th>In the CUE sheet</th><th>On</th><th>Off</th></tr>
+  <tr><td><code>PREGAP</code> / <code>POSTGAP</code> (silence that is not in the file)</td><td>Silence of that length is added to the end of the previous track, giving the same pause as the CD</td><td>No silence is added</td></tr>
+  <tr><td>One file per track, with the pregap at the head of the track's own file (<code>INDEX 00 00:00:00</code> / <code>INDEX 01 00:02:00</code>)</td><td>Playback starts at INDEX 00 (the track starts later by the length of the pregap)</td><td>Playback starts at INDEX 01 (the pregap is skipped)</td></tr>
+</table>
+<p>A pregap inside the same file as the previous track is always played, whatever this setting: skipping it would lose audio and break gapless playback. The pregap before track 1 (a "hidden track") is not played.</p>
+
+<h2 id="screen">Reading the screen</h2>
+<p>The black area shows, from the top: the title (or file name if there is no tag), artist / album, the file format and the output device. With <b>View &gt; Details</b> on, these lines are added.</p>
+<table>
+  <tr><th>Line</th><th>Meaning</th></tr>
+  <tr><td>Output method line</td><td>The method and format actually opened, for example "KS packet mode / 24/32 bit / 4410 frames x 4". It also tells you which mode KS auto-selection chose.</td></tr>
+  <tr><td>Hand-off ... Hz (... frames)</td><td>How many times per second, and how many frames at a time, data is handed to the DAC driver. If the device rounded your setting, this is the rounded value.</td></tr>
+  <tr><td>read-ahead ... / ... s</td><td>Decoded data waiting to be played, and its limit.</td></tr>
+  <tr><td>device side ... ms</td><td>Roughly how much is queued inside the driver. The displayed position already subtracts it.</td></tr>
+  <tr><td>Wake jitter</td><td>How far the output thread's wake-up interval strayed from the planned interval (median, 99%, maximum). It is there so you can see in numbers what a setting changed. The data itself is unaffected.</td></tr>
+  <tr><td>Dropouts</td><td>How many times data was not ready in time. Shown in orange when not zero.</td></tr>
+</table>
+<p><b>[Bit-perfect]</b> in the status line means the file's data is being passed on unchanged. Otherwise the reason is shown ("volume lowered", "shared mode (via Windows mixer)" and so on). The text in brackets after the device name on the "Output:" line is the device preset in use.</p>
+
+<h2 id="out">Output methods</h2>
+<table>
+  <tr><th>Method</th><th>Notes</th></tr>
+  <tr><td>WASAPI exclusive</td><td>The standard Windows exclusive mode. Works with any driver and bypasses the mixer. DSD is sent as DoP.</td></tr>
+  <tr><td>WASAPI shared (via mixer)</td><td>Plays through the Windows mixer. For <b>devices that cannot be opened in exclusive mode, such as Bluetooth headsets</b>, or when you want other apps' sound at the same time. Windows converts the sample rate to suit the device, so every track plays. Not bit-perfect. DSD is converted to PCM.</td></tr>
+  <tr><td>KS (auto)</td><td>Kernel Streaming. Skips the WASAPI layer and hands data straight to the driver's pin. Chooses packet mode or WaveRT mode to suit the device. DSD is sent as DoP.</td></tr>
+  <tr><td>KS packet / KS WaveRT</td><td>Fixes one of the two modes. USB DACs (usbaudio-type drivers) normally use packet mode.</td></tr>
+  <tr><td>ASIO</td><td>Hands data to the DAC maker's ASIO driver. <b>The only method that can send native DSD.</b> The buffer size is rounded to what the driver allows.</td></tr>
+</table>
+<div class="note">
+  Every method except WASAPI shared takes exclusive use of the DAC; other apps are silent while playing (WASAPI and KS release the device while paused). Stop (<kbd>.</kbd>) closes the device completely.
+</div>
+
+<h2 id="priority">Device presets (#1 to #3)</h2>
+<p>A <b>device preset</b> bundles everything about one output: the method and device, plus the hand-off rate, priorities and all other tuning values. Up to three can be registered. Each time playback starts, they are <b>tried from #1 down and the first one that opens is used</b>.</p>
+<table>
+  <tr><th>Example</th><th>Method</th><th>Device</th><th>Tuning</th></tr>
+  <tr><td>#1</td><td>KS</td><td>USB DAC</td><td>700 Hz, timer + spin</td></tr>
+  <tr><td>#2</td><td>WASAPI shared</td><td>Bluetooth headset</td><td>standard</td></tr>
+  <tr><td>#3</td><td>WASAPI exclusive</td><td>On-board audio</td><td>10 Hz</td></tr>
+</table>
+<p>With this setup, sound comes from the DAC at 700 Hz when it is connected, from the Bluetooth headset when it is not, and from the on-board audio when neither is there.</p>
+
+<h3>Registering (try first, then save)</h3>
+<ol>
+  <li>Open a track in the main window (it may be stopped).</li>
+  <li>Open <b>Settings &gt; Output and Sound Settings</b>. The list at the top shows the registered presets; below it are the <b>settings being adjusted</b>, which start as a copy of the preset now playing.</li>
+  <li>Change the method, device, hand-off rate and so on, then press <b>"Try settings"</b>. Playback uses those settings alone; the registered presets are untouched. The result appears below the buttons ("Playing with these settings: ..." or "Could not play: reason").</li>
+  <li>Repeat step 3 until it plays the way you want. You can keep the dialog open and try as often as you like while listening.</li>
+  <li>Give it a name and press <b>"Save #1", "Save #2" or "Save #3"</b>. The number you press is its priority. An existing preset in that slot is overwritten.</li>
+  <li>"Close" ends the trial and returns to normal behaviour (try from #1 down).</li>
+</ol>
+<ul>
+  <li><b>Load</b>: copies a registered preset into the settings being adjusted. Change it, try it, and save it to the same or another slot. To reorder presets, load one and save it to another slot.</li>
+  <li><b>Check boxes on #2 and #3</b>: unchecked presets are not used (their settings are kept). #1 is always used.</li>
+  <li><b>Disconnected devices</b> stay in the settings and are shown as "(disconnected)". Select a device while it is connected.</li>
+</ul>
+
+<h3>What happens during playback</h3>
+<ul>
+  <li>"Usable" is decided by actually opening the device. A device that is not connected, is switched off, is held by another app, or does not accept the track's sample rate is skipped.</li>
+  <li>The choice is made <b>when playback starts</b> (opening a track, resuming from pause, moving to a track with a different rate). Connecting the USB DAC while a lower preset is playing does not switch in the middle of a track; pause and play again to go back to the higher preset.</li>
+  <li>If a device playing in WASAPI shared mode disappears (Bluetooth disconnects), the output is reopened automatically on the next usable preset.</li>
+  <li>If no preset can be used, the reason for each is shown in orange.</li>
+  <li>WASAPI shared ignores hand-off rate, drive mode and KS queue depth (it runs at the Windows mixer's period).</li>
+</ul>
+<p>Presets are saved in <code>OtonumaPlayer.ini</code> under <code>[Device1]</code> to <code>[Device3]</code>, tuning values included.</p>
+
+<h2 id="params">Settings</h2>
+<p>For each item, this says what it decides and what happens inside the PC when you raise or lower it. How the sound changes depends on the listener and the equipment and is mostly unproven by measurement, so that is kept to <a href="#taste">a separate section</a>. "Memory play", "dither" and "CUE pregaps" are common to all devices; everything else belongs to a device preset.</p>
+
+<div class="param">
+<h3>Hand-off rate (Hz)</h3>
+<div class="meta">Range 1 to 1000 / default 10</div>
+<p>How often the output thread hands data to the driver. Amount per hand-off = sample rate / this value: at 44.1 kHz, 10 Hz is 4410 frames (100 ms) and 700 Hz is 63 frames (1.4 ms).</p>
+<p><b>Higher</b>: small pieces, often. Less is queued in the driver, and seeking and pausing respond faster. The time allowed for a late hand-off shrinks, so dropouts become more likely, and the CPU spends less time in deep sleep states.</p>
+<p><b>Lower</b>: large pieces, seldom. More robust against dropouts and the CPU rests longer. When more than 0.35 s is queued on the device side, each seek reopens the output so that it takes effect at once.</p>
+<p>In WASAPI exclusive event mode the period cannot go below the device's minimum (often around 3 ms for USB DACs). With ASIO it becomes the driver's buffer size, rounded to an allowed value. The actual value is shown under "Hand-off" in the details.</p>
+</div>
+
+<div class="param">
+<h3>Drive mode / Spin time</h3>
+<div class="meta">Event (default) / Timer / Timer + spin. Spin time 0 to 2000 μs, default 50</div>
+<p><b>Event</b>: woken by the driver's request for more data. It follows the device's clock and is the plainest choice.</p>
+<p><b>Timer</b>: woken at fixed intervals by a high-resolution timer. Accuracy depends on the OS timer.</p>
+<p><b>Timer + spin</b>: wakes slightly early and then busy-waits (for the spin time) until the exact moment. Wake jitter shrinks, but one CPU core is fully used meanwhile.</p>
+<p>With ASIO the driver decides the timing, so this has no effect.</p>
+</div>
+
+<div class="param">
+<h3>Read-ahead (s)</h3>
+<div class="meta">Range 0.1 to 30 / default 2.0</div>
+<p>How much decoded data is kept ahead of the output. More makes playback robust against momentary disk or decoding delays and uses more memory. Playback does not wait for it to fill, so a large value does not delay the start, and volume is applied at the buffer's exit, so it does not delay volume changes either.</p>
+</div>
+
+<div class="param">
+<h3>KS queue depth / WaveRT lead (ms)</h3>
+<div class="meta">Queue depth 2 to 16, default 4 / lead 1 to 500, default 20</div>
+<p><b>KS queue depth</b> is the number of packets left with the driver in KS packet mode. Device-side latency is "amount per hand-off x queue depth". Fewer means less latency and more risk of dropouts.</p>
+<p><b>WaveRT lead</b> is how far ahead of the play position data is written in KS WaveRT mode.</p>
+</div>
+
+<div class="param">
+<h3>Start silence (ms)</h3>
+<div class="meta">Range 0 to 2000 / default 300</div>
+<p>Silence sent right after the output is opened. Increase it if your DAC needs time to switch rate or lock and cuts off the start of tracks; reduce it if not (0 makes sound start that much sooner after a double-click).</p>
+</div>
+
+<div class="param">
+<h3>Thread priority / Output thread core / Decode core / Process priority</h3>
+<p><b>Priority</b>: MMCSS normal, MMCSS Critical (default), TIME_CRITICAL. MMCSS is the scheduling class Windows provides for audio (Pro Audio). TIME_CRITICAL is the highest ordinary thread priority and does not use MMCSS.</p>
+<p><b>Cores</b>: the output thread and the decode thread can each be pinned to a CPU core. On separate cores, decoding load is less likely to disturb the output thread's wake-ups. On CPUs with P and E cores, the choice changes wake jitter.</p>
+<p><b>Process priority</b>: "High" runs the whole player at high priority.</p>
+<p>With ASIO the output thread belongs to the driver, so priority and core have no effect.</p>
+</div>
+
+<div class="param">
+<h3>Timer resolution</h3>
+<div class="meta">OS default / 1 ms / 0.5 ms</div>
+<p>The interval of the Windows timer interrupt. Finer makes timer-driven wake-ups more accurate and raises interrupt count and power use for the whole PC. It hardly matters in event mode.</p>
+</div>
+
+<div class="param">
+<h3>Lock buffers in physical memory / Load the whole file into memory</h3>
+<p><b>Lock buffers</b> (on by default) keeps the read-ahead buffer from being paged out.</p>
+<p><b>Memory play</b> (off by default, common to all devices) reads the whole file before playing, so the disk is not touched in the middle of a track (the next track is read in the background just after a track starts). Large files start a little later. Files larger than half of free memory are read the ordinary way.</p>
+</div>
+
+<div class="param">
+<h3>Reproduce CUE pregaps</h3>
+<p>On by default, common to all devices. See <a href="#cue">CUE sheets</a>.</p>
+</div>
+
+<div class="param">
+<h3>Fall back to WASAPI exclusive if KS fails</h3>
+<p>On by default. Turn it off when you want to compare KS only and must not end up on WASAPI without noticing; then a failure moves on to the next device preset or shows an error.</p>
+</div>
+
+<h2 id="templates">Tuning templates</h2>
+<p>"Tuning template" in the dialog replaces the hand-off related items in one go, leaving the method and device as they are. Nothing changes until you press "Try settings", and nothing is saved until you register.</p>
+<table>
+  <tr><th>Template</th><th>Contents</th></tr>
+  <tr><td>Standard</td><td>10 Hz, event-driven, 2 s read-ahead. The defaults.</td></tr>
+  <tr><td>Large chunks</td><td>1 Hz, 10 s read-ahead, KS queue 2. Keeps the PC as quiet as possible.</td></tr>
+  <tr><td>Small chunks</td><td>700 Hz, timer + spin, TIME_CRITICAL, 0.5 ms timer, high process priority. Small pieces at precise intervals.</td></tr>
+  <tr><td>Light</td><td>5 Hz, MMCSS normal, 5 s read-ahead. For listening while doing other work.</td></tr>
+</table>
+<p>Choose "Standard" to go back to the defaults. To reset everything, quit and delete <code>OtonumaPlayer.ini</code>.</p>
+
+<h2 id="taste">Tuning by ear</h2>
+<p>Whatever the settings, the data that reaches the DAC is the same (bit-perfect). Most USB DACs pull data with their own clock (asynchronous mode), so in principle the PC's hand-off timing has little to do with the sound. Many listeners nevertheless hear differences between settings, and the usual explanation is that the PC's behaviour (interrupt rate, CPU sleep states) reaches the DAC through USB power and ground. Treat that as a hypothesis rather than an established fact.</p>
+<p>The quick way to explore is to compare the two extreme templates ("Large chunks" and "Small chunks") and then move one item at a time from the one you prefer. Watching "Wake jitter" and "Dropouts" tells you whether a setting really changed what the PC does. Compare the same passage at the same volume. For blind comparison, OtonumaASIO has an ABX feature.</p>
+
+<h2 id="volume">Volume and bit-perfect output</h2>
+<p>At 100% nothing is computed. If the PCM bit depth is smaller than the device's (a 16-bit file on a device opened at 32 bits), zeros are appended below, which is equivalent to the original.</p>
+<p>Below 100%, samples are multiplied in 64-bit floating point and rounded to the device's bit depth with TPDF dither (can be turned off). The scale is a square law: 50% is about -12 dB and 10% is -40 dB. Changes are ramped within one hand-off to avoid zipper noise.</p>
+<p>For best quality, leave it at 100% and control volume on the DAC or amplifier.</p>
+
+<h2 id="dsd">DSD</h2>
+<table>
+  <tr><th>DSD output</th><th>Behaviour</th></tr>
+  <tr><td>Auto (native first)</td><td>Native if the ASIO driver supports it, otherwise DoP. WASAPI exclusive and KS always use DoP.</td></tr>
+  <tr><td>Native only</td><td>Fails if native DSD cannot be sent.</td></tr>
+  <tr><td>DoP only</td><td>Always DoP (DSD carried inside 24-bit PCM frames; the data is unchanged).</td></tr>
+</table>
+<p><b>DoP limit</b>: DoP sends DSD as PCM at 1/16 of the DSD rate, so the DAC must accept 705.6 kHz PCM for DSD256 and 1411.2 kHz for DSD512. Sending a rate the DAC does not support produces noise, so tracks above the limit are refused. Set it to what your DAC supports over DoP (default DSD256).</p>
+<p><b>In WASAPI shared mode</b> the Windows mixer cannot carry DSD, so it is converted to PCM at 88.2 kHz (96 kHz for 48 kHz-family DSD), and Windows takes it from there. The level is raised by 6 dB following SACD convention. Volume can be changed in this case.</p>
+<p>When DSD is sent as DSD, volume cannot be changed (it is 1-bit data). When stopping, a short DSD idle pattern is sent first to avoid a pop. The status line shows [Native DSD] or [DSD DoP]; check it against your DAC's display.</p>
+
+<h2 id="limits">Limitations</h2>
+<ul>
+  <li>No resampling with WASAPI exclusive, KS or ASIO. A track at a rate the DAC does not accept cannot be opened by that preset (a WASAPI shared preset will play it).</li>
+  <li>Output is 2 channels. Mono is sent to both; from 3 or more channels only the first two are played.</li>
+  <li>MP3, AAC, ALAC, WavPack and DST-compressed DFF are not supported.</li>
+  <li>CUE sheets are for PCM only (BIN, WAV, FLAC). CUE for DSD files, CUE embedded in FLAC and other image formats (CCD, MDS) are not supported.</li>
+  <li>Tags in DSF files (ID3) are not read; the file name is shown.</li>
+  <li>The track list cannot be saved or reordered. No shuffle, repeat, album art or equalizer. Track lengths are not shown in the list.</li>
+  <li>If a DAC playing in exclusive, KS or ASIO mode is unplugged mid-track, playback stops with an error. Reconnect it, then pause and play again (Space twice); playback continues from the same position.</li>
+</ul>
+
+<h2 id="trouble">Troubleshooting</h2>
+<table>
+  <tr><th>Symptom</th><th>Check</th></tr>
+  <tr><td>"Output device not found" / cannot open</td><td>Is another app (a browser, another player) holding the DAC? In Windows sound settings, is "Allow applications to take exclusive control" enabled for the device?</td></tr>
+  <tr><td>No sound from a Bluetooth headset</td><td>Make one of the device presets "WASAPI shared" (#2 is by default). Bluetooth devices normally cannot be opened in exclusive mode, KS or ASIO.</td></tr>
+  <tr><td>Sound comes from another device although the USB DAC is connected</td><td>If the brackets on the "Output:" line do not show preset #1's name, #1 failed to open. Check the DAC's power and that no other app holds it, then pause and play again.</td></tr>
+  <tr><td>Dropouts</td><td>Lower the hand-off rate (to around 10 Hz), use event drive mode, raise the KS queue depth. The "Standard" tuning template is the quick fix.</td></tr>
+  <tr><td>The start of tracks is cut off</td><td>Increase "Start silence".</td></tr>
+  <tr><td>Noise with DSD</td><td>Lower "DoP limit", or use ASIO with native DSD.</td></tr>
+  <tr><td>ASIO does not use the rate I set</td><td>It is rounded to a buffer size the driver allows. Check the driver's own settings with "ASIO panel".</td></tr>
+  <tr><td>Settings are broken and nothing plays</td><td>Quit OtonumaPlayer and delete <code>OtonumaPlayer.ini</code>; everything returns to defaults.</td></tr>
+  <tr><td>Antivirus or SmartScreen warning at startup</td><td>The EXE is not code-signed. An EXE you build yourself may trigger the same warning.</td></tr>
+</table>
+<p>The settings file is created next to the EXE. If that folder is not writable (Program Files, for example) it is <code>%APPDATA%\OtonumaPlayer\OtonumaPlayer.ini</code>.</p>
+
+<h2 id="build">Building</h2>
+<p>Open <code>OtonumaPlayer.sln</code> in Visual Studio 2026 ("Desktop development with C++") and build <code>Release | x64</code>. The result is <code>bin\x64\Release\OtonumaPlayer.exe</code>. No external libraries are needed.</p>
+
+<h2>License</h2>
+<p>MIT License. FLAC decoding uses dr_flac (David Reid, public domain / MIT-0). The ASIO interface definitions are written from scratch without the Steinberg SDK. ASIO is a trademark of Steinberg Media Technologies GmbH.</p>
+</main>
+</body>
+</html>

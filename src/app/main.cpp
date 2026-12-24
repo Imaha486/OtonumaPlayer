@@ -2,6 +2,7 @@
 //
 // MPC 風の素朴な画面: メニュー、黒い情報欄、シークバー、操作ボタン、音量、ステータス行。
 // 子コントロールは使わず、全部このウインドウに自前で描く (キー操作が常にこのウインドウに届く)。
+#include "../common/lang.h"
 #include "app.h"
 #include <shellapi.h>
 #include <shlobj.h>
@@ -33,7 +34,7 @@ enum {
     IDM_PLAYPAUSE, IDM_STOP, IDM_BACK, IDM_FWD, IDM_PREV, IDM_NEXT, IDM_VOLUP, IDM_VOLDOWN, IDM_MUTE, IDM_AUTONEXT,
     IDM_DETAIL, IDM_TOPMOST,
     IDM_SETTINGS, IDM_VENDOR, IDM_ASSOC, IDM_UNASSOC,
-    IDM_MANUAL, IDM_ABOUT
+    IDM_MANUAL, IDM_ABOUT, IDM_LANG_JA, IDM_LANG_EN
 };
 enum { BTN_PLAY, BTN_PAUSE, BTN_STOP, BTN_PREV, BTN_BACK, BTN_FWD, BTN_NEXT, BTN_COUNT };
 enum { HIT_NONE = -1, HIT_SEEK = 100, HIT_VOL, HIT_MUTE };
@@ -97,15 +98,15 @@ double volume_gain() {
 }
 std::wstring volume_text() {
     wchar_t b[64];
-    if (g_app.mute) return L"ミュート";
-    if (g_app.volume >= 100) return L"音量 100% (0 dB・そのまま)";
-    if (g_app.volume <= 0) return L"音量 0%";
-    swprintf(b, 64, L"音量 %d%% (%.1f dB)", g_app.volume, 40.0 * std::log10(g_app.volume / 100.0));
+    if (g_app.mute) return TR(L"ミュート");
+    if (g_app.volume >= 100) return TR(L"音量 100% (0 dB・そのまま)");
+    if (g_app.volume <= 0) return TR(L"音量 0%");
+    swprintf(b, 64, TR(L"音量 %d%% (%.1f dB)"), g_app.volume, 40.0 * std::log10(g_app.volume / 100.0));
     return b;
 }
 void apply_volume(bool show) {
     g_player.set_gain(volume_gain());
-    if (show) osd(g_st.volumeFixed && g_st.state != OPS_STOPPED ? L"DSD は音量を変えられません (DAC・アンプ側で調整)" : volume_text());
+    if (show) osd(g_st.volumeFixed && g_st.state != OPS_STOPPED ? TR(L"DSD は音量を変えられません (DAC・アンプ側で調整)") : volume_text());
 }
 void set_volume(int v, bool show = true) {
     g_app.volume = v < 0 ? 0 : (v > 100 ? 100 : v);
@@ -260,14 +261,14 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
             size_t d = p.find_last_of(L'.');
             std::wstring cue = p.substr(0, d) + L".cue";
             if (GetFileAttributesW(cue.c_str()) != INVALID_FILE_ATTRIBUTES) take_cue(cue);
-            else cueErr = L"BIN の再生には同じ名前の CUE ファイルが必要です";
+            else cueErr = TR(L"BIN の再生には同じ名前の CUE ファイルが必要です");
         }
         else found.push_back({ p, file_name(p) });
     }
     // CUE と、その CUE が指すファイルを一緒に渡されたときは CUE のほうだけ使う
     found.erase(std::remove_if(found.begin(), found.end(), [&](const PlItem& x) {
         return !op_is_cue_vpath(x.path) && std::find(refs.begin(), refs.end(), lower(x.path)) != refs.end(); }), found.end());
-    if (found.empty()) { osd(cueErr.empty() ? L"再生できるファイルが見つかりません" : cueErr); return; }
+    if (found.empty()) { osd(cueErr.empty() ? TR(L"再生できるファイルが見つかりません") : cueErr); return; }
     g_lastOpenTick = GetTickCount();
     if (append && !g_st.path.empty()) {
         AcquireSRWLockExclusive(&g_plLock);
@@ -295,7 +296,10 @@ void open_dialog() {
     std::wstring initDir = dir_name(real_file(g_st.path));
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof of; of.hwndOwner = g_wnd;
-    of.lpstrFilter = L"音楽ファイル (*.flac;*.wav;*.dsf;*.dff;*.cue)\0*.flac;*.fla;*.wav;*.dsf;*.dff;*.cue\0すべてのファイル (*.*)\0*.*\0";
+    std::wstring filter = std::wstring(TR(L"音楽ファイル")) + L" (*.flac;*.wav;*.dsf;*.dff;*.cue)";
+    filter.push_back(L'\0'); filter += L"*.flac;*.fla;*.wav;*.dsf;*.dff;*.cue"; filter.push_back(L'\0');
+    filter += std::wstring(TR(L"すべてのファイル")) + L" (*.*)"; filter.push_back(L'\0'); filter += L"*.*"; filter.push_back(L'\0');
+    of.lpstrFilter = filter.c_str();
     of.lpstrFile = file; of.nMaxFile = (DWORD)(sizeof file / sizeof file[0]);
     of.lpstrInitialDir = initDir.empty() ? nullptr : initDir.c_str();
     of.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER | OFN_ALLOWMULTISELECT;
@@ -331,7 +335,7 @@ void register_assoc() {
     std::wstring cmd = L"\"" + std::wstring(exe) + L"\" \"%1\"";
     const std::wstring cls = L"Software\\Classes\\";
     bool ok = true;
-    ok &= reg_set(HKEY_CURRENT_USER, cls + kProgId, nullptr, L"音楽ファイル (OtonumaPlayer)");
+    ok &= reg_set(HKEY_CURRENT_USER, cls + kProgId, nullptr, TR(L"音楽ファイル (OtonumaPlayer)"));
     ok &= reg_set(HKEY_CURRENT_USER, cls + kProgId + L"\\DefaultIcon", nullptr, L"\"" + std::wstring(exe) + L"\",0");
     ok &= reg_set(HKEY_CURRENT_USER, cls + kProgId + L"\\shell\\open\\command", nullptr, cmd);
     const std::wstring app = cls + L"Applications\\OtonumaPlayer.exe";
@@ -347,12 +351,12 @@ void register_assoc() {
         }
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    if (!ok) { MessageBoxW(g_wnd, L"レジストリへの書き込みに失敗しました。", OP_APP_NAME_W, MB_ICONWARNING); return; }
-    int r = MessageBoxW(g_wnd,
-        L"FLAC / WAV / DSF / DFF を OtonumaPlayer に関連付けました。\n\n"
-        L"すでに別のアプリが既定になっている拡張子は、Windows の仕様でアプリ側からは切り替えられません。"
-        L"その場合は、ファイルを右クリック →「プログラムから開く」→「別のプログラムを選択」で OtonumaPlayer を選び、「常に使う」を押してください。\n\n"
-        L"Windows の「既定のアプリ」設定を開きますか？", OP_APP_NAME_W, MB_YESNO | MB_ICONINFORMATION);
+    if (!ok) { MessageBoxW(g_wnd, TR(L"レジストリへの書き込みに失敗しました。"), OP_APP_NAME_W, MB_ICONWARNING); return; }
+    std::wstring msg = std::wstring(TR(L"FLAC / WAV / DSF / DFF を OtonumaPlayer に関連付けました。\n\n")) +
+        TR(L"すでに別のアプリが既定になっている拡張子は、Windows の仕様でアプリ側からは切り替えられません。") +
+        TR(L"その場合は、ファイルを右クリック →「プログラムから開く」→「別のプログラムを選択」で OtonumaPlayer を選び、「常に使う」を押してください。\n\n") +
+        TR(L"Windows の「既定のアプリ」設定を開きますか？");
+    int r = MessageBoxW(g_wnd, msg.c_str(), OP_APP_NAME_W, MB_YESNO | MB_ICONINFORMATION);
     if (r == IDYES) ShellExecuteW(g_wnd, L"open", L"ms-settings:defaultapps", nullptr, nullptr, SW_SHOWNORMAL);
 }
 
@@ -374,7 +378,7 @@ void unregister_assoc() {
     RegDeleteTreeW(HKEY_CURRENT_USER, (cls + kProgId).c_str());
     RegDeleteTreeW(HKEY_CURRENT_USER, (cls + L"Applications\\OtonumaPlayer.exe").c_str());
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
-    MessageBoxW(g_wnd, L"関連付けを解除しました。", OP_APP_NAME_W, MB_ICONINFORMATION);
+    MessageBoxW(g_wnd, TR(L"関連付けを解除しました。"), OP_APP_NAME_W, MB_ICONINFORMATION);
 }
 
 // ---------- 配置 ----------
@@ -522,14 +526,14 @@ void draw_panel(HDC dc) {
     if (!g_osd.empty() && (int)(g_osdUntil - GetTickCount()) > 0) left = g_osd;
     else {
         switch (g_st.state) {
-        case OPS_PLAYING: left = L"再生中"; break;
-        case OPS_PAUSED: left = L"一時停止"; break;
-        case OPS_OPENING: left = L"開いています..."; break;
-        default: left = loaded ? L"停止" : L""; break;
+        case OPS_PLAYING: left = TR(L"再生中"); break;
+        case OPS_PAUSED: left = TR(L"一時停止"); break;
+        case OPS_OPENING: left = TR(L"開いています..."); break;
+        default: left = loaded ? TR(L"停止") : L""; break;
         }
         if (g_st.state == OPS_PLAYING) {
-            if (g_st.src.dsd) left += g_st.fmt.kind == BS_KIND_DSD_NATIVE ? L"  [DSD ネイティブ]" : L"  [DSD DoP]";
-            else left += g_st.bitPerfect ? L"  [ビットパーフェクト]" : (L"  [" + g_st.bitNote + L"]");
+            if (g_st.src.dsd) left += g_st.fmt.kind == BS_KIND_DSD_NATIVE ? TR(L"  [DSD ネイティブ]") : L"  [DSD DoP]";
+            else left += g_st.bitPerfect ? TR(L"  [ビットパーフェクト]") : (L"  [" + g_st.bitNote + L"]");
         }
     }
     std::wstring right;
@@ -586,12 +590,12 @@ int row_from_point(POINT pt) {
 
 // 「出力: デバイス名 〔プリセット名〕」。どのデバイスプリセットで鳴っているかがわかるようにする。
 std::wstring out_line() {
-    std::wstring t = L"出力: " + g_st.deviceName;
-    if (g_st.preset == 3) t += L" 〔設定画面で試聴中〕";
+    std::wstring t = TR(L"出力: ") + g_st.deviceName;
+    if (g_st.preset == 3) t += TR(L" 〔設定画面で試聴中〕");
     else if (g_st.preset >= 0 && g_st.preset < 3) {
         const std::wstring& n = g_app.cfg.dev[g_st.preset].name;
-        wchar_t b[16]; swprintf(b, 16, L"第%d", g_st.preset + 1);
-        t += L" 〔" + (n.empty() ? std::wstring(b) : n) + L"〕";
+        wchar_t b[16]; swprintf(b, 16, TR(L"第%d"), g_st.preset + 1);
+        t += TR(L" 〔") + (n.empty() ? std::wstring(b) : n) + TR(L"〕");
     }
     return t;
 }
@@ -625,8 +629,8 @@ void draw_info(HDC dc) {
     if (g_st.path.empty()) {
         text(L"OtonumaPlayer", g_fontBig, cMain);
         y += S(4);
-        text(L"FLAC / WAV / DSF / DFF ・CUE やフォルダをここへドロップするか、Ctrl+O で開きます。", g_fontInfo, cSub, true);
-        text(L"Space: 再生/一時停止   ←→: 10 秒移動   ↑↓・ホイール: 音量   O: 設定", g_fontInfo, cDim, true);
+        text(TR(L"FLAC / WAV / DSF / DFF ・CUE やフォルダをここへドロップするか、Ctrl+O で開きます。"), g_fontInfo, cSub, true);
+        text(TR(L"Space: 再生/一時停止   ←→: 10 秒移動   ↑↓・ホイール: 音量   O: 設定"), g_fontInfo, cDim, true);
         if (!g_st.lastError.empty()) { y += S(4); text(g_st.lastError, g_fontInfo, cErr, true); }
         return;
     }
@@ -648,13 +652,13 @@ void draw_info(HDC dc) {
         text(g_st.backendInfo, g_fontInfo, cDim, true);
         wchar_t b[256];
         double rate = g_st.fmt.deviceRate > 0 ? g_st.fmt.deviceRate : 1;
-        swprintf(b, 256, L"受け渡し %.1f Hz (%u フレーム) / 先読み %.1f / %.1f 秒 / 出力側 %.0f ms%ls",
-                 g_st.hzEff, g_st.chunkFrames, g_st.ringFill / rate, g_st.ringCap / rate, g_st.latencyMs, g_st.inMemory ? L" / メモリ再生" : L"");
+        swprintf(b, 256, TR(L"受け渡し %.1f Hz (%u フレーム) / 先読み %.1f / %.1f 秒 / 出力側 %.0f ms%ls"),
+                 g_st.hzEff, g_st.chunkFrames, g_st.ringFill / rate, g_st.ringCap / rate, g_st.latencyMs, g_st.inMemory ? TR(L" / メモリ再生") : L"");
         text(b, g_fontInfo, cDim, true);
         if (g_st.wakeCount > 4)
-            swprintf(b, 256, L"起床のずれ 中央 %.0f μs / 99%% %.0f μs / 最大 %.0f μs   途切れ %u 回", g_st.wakeMedianUs, g_st.wakeP99Us, g_st.wakeMaxUs, g_st.underruns);
+            swprintf(b, 256, TR(L"起床のずれ 中央 %.0f μs / 99%% %.0f μs / 最大 %.0f μs   途切れ %u 回"), g_st.wakeMedianUs, g_st.wakeP99Us, g_st.wakeMaxUs, g_st.underruns);
         else
-            swprintf(b, 256, L"途切れ %u 回", g_st.underruns);
+            swprintf(b, 256, TR(L"途切れ %u 回"), g_st.underruns);
         text(b, g_fontInfo, g_st.underruns ? cErr : cDim, true);
     }
     if (!g_st.lastError.empty()) { text(g_st.lastError, g_fontInfo, cErr, true); }
@@ -761,6 +765,7 @@ void update_menu() {
     CheckMenuItem(g_menu, IDM_DETAIL, g_app.detail ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_TOPMOST, g_app.topMost ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_MUTE, g_app.mute ? MF_CHECKED : MF_UNCHECKED);
+    CheckMenuRadioItem(g_menu, IDM_LANG_JA, IDM_LANG_EN, g_app.lang == OP_LANG_EN ? IDM_LANG_EN : IDM_LANG_JA, MF_BYCOMMAND);
     EnableMenuItem(g_menu, IDM_VENDOR, asio_preset() >= 0 ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(g_menu, IDM_OPENFOLDER, g_st.path.empty() ? MF_GRAYED : MF_ENABLED);
 }
@@ -769,8 +774,10 @@ void go_neighbor(int dir) {
     if (g_st.path.empty()) return;
     std::wstring n = next_path(g_st.path, dir);
     if (!n.empty()) play_path(n);
-    else osd(dir > 0 ? L"最後の曲です" : L"最初の曲です");
+    else osd(dir > 0 ? TR(L"最後の曲です") : TR(L"最初の曲です"));
 }
+
+HMENU build_menu();
 
 void command(int id) {
     switch (id) {
@@ -808,18 +815,37 @@ void command(int id) {
     case IDM_ASSOC: register_assoc(); break;
     case IDM_UNASSOC: unregister_assoc(); break;
     case IDM_MANUAL: {
-        std::wstring p = app_exe_dir() + L"\\manual.html";
-        if (GetFileAttributesW(p.c_str()) == INVALID_FILE_ATTRIBUTES) p = app_exe_dir() + L"\\docs\\manual.html";
+        // 英語のときは英語版のマニュアル (無ければ日本語版) を開く
+        std::wstring p;
+        const wchar_t* names[2] = { g_app.lang == OP_LANG_EN ? L"manual_en.html" : L"manual.html", L"manual.html" };
+        for (int k = 0; k < 2 && p.empty(); k++)
+            for (const wchar_t* sub : { L"\\", L"\\docs\\" }) {
+                std::wstring q = app_exe_dir() + sub + names[k];
+                if (GetFileAttributesW(q.c_str()) != INVALID_FILE_ATTRIBUTES) { p = q; break; }
+            }
         if ((INT_PTR)ShellExecuteW(g_wnd, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL) <= 32)
-            MessageBoxW(g_wnd, L"manual.html が見つかりません。OtonumaPlayer.exe と同じフォルダに置いてください。", OP_APP_NAME_W, MB_ICONINFORMATION);
+            MessageBoxW(g_wnd, TR(L"manual.html が見つかりません。OtonumaPlayer.exe と同じフォルダに置いてください。"), OP_APP_NAME_W, MB_ICONINFORMATION);
         break;
     }
-    case IDM_ABOUT:
-        MessageBoxW(g_wnd, OP_APP_NAME_W L" " OP_VERSION_STR_W L"\n\n"
-            L"FLAC / DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー。\n"
-            L"出力: WASAPI 排他 / Kernel Streaming / ASIO\n\n"
-            L"FLAC の読み取りに dr_flac (David Reid, public domain / MIT-0) を使用しています。\n"
-            L"ASIO は Steinberg Media Technologies GmbH の商標です。", L"バージョン情報", MB_ICONINFORMATION);
+    case IDM_LANG_JA: case IDM_LANG_EN: {
+        // 言語を切り替える。メニューは作り直し、ほかの文字は次の描画から変わる。
+        g_app.lang = id == IDM_LANG_EN ? OP_LANG_EN : OP_LANG_JA;
+        op_set_lang(g_app.lang);
+        HMENU old = g_menu;
+        g_menu = build_menu();
+        SetMenu(g_wnd, g_menu);
+        if (old) DestroyMenu(old);
+        app_save_settings();
+        break;
+    }
+    case IDM_ABOUT: {
+        std::wstring msg = std::wstring(OP_APP_NAME_W L" " OP_VERSION_STR_W L"\n\n") +
+            TR(L"FLAC / DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー。\n") +
+            TR(L"出力: WASAPI 排他 / Kernel Streaming / ASIO\n\n") +
+            TR(L"FLAC の読み取りに dr_flac (David Reid, public domain / MIT-0) を使用しています。\n") +
+            TR(L"ASIO は Steinberg Media Technologies GmbH の商標です。");
+        MessageBoxW(g_wnd, msg.c_str(), TR(L"バージョン情報"), MB_ICONINFORMATION);
+    }
         break;
     }
     update_menu();
@@ -860,41 +886,46 @@ void tick() {
 HMENU build_menu() {
     HMENU bar = CreateMenu();
     HMENU f = CreatePopupMenu();
-    AppendMenuW(f, MF_STRING, IDM_OPEN, L"開く(&O)...\tCtrl+O");
-    AppendMenuW(f, MF_STRING, IDM_OPENFOLDER, L"再生中のファイルの場所を開く(&L)");
+    AppendMenuW(f, MF_STRING, IDM_OPEN, TR(L"開く(&O)...\tCtrl+O"));
+    AppendMenuW(f, MF_STRING, IDM_OPENFOLDER, TR(L"再生中のファイルの場所を開く(&L)"));
     AppendMenuW(f, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(f, MF_STRING, IDM_EXIT, L"終了(&X)\tAlt+F4");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)f, L"ファイル(&F)");
+    AppendMenuW(f, MF_STRING, IDM_EXIT, TR(L"終了(&X)\tAlt+F4"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)f, TR(L"ファイル(&F)"));
     HMENU p = CreatePopupMenu();
-    AppendMenuW(p, MF_STRING, IDM_PLAYPAUSE, L"再生/一時停止(&P)\tSpace");
-    AppendMenuW(p, MF_STRING, IDM_STOP, L"停止(&S)\t.");
+    AppendMenuW(p, MF_STRING, IDM_PLAYPAUSE, TR(L"再生/一時停止(&P)\tSpace"));
+    AppendMenuW(p, MF_STRING, IDM_STOP, TR(L"停止(&S)\t."));
     AppendMenuW(p, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(p, MF_STRING, IDM_BACK, L"10 秒戻る(&B)\t←");
-    AppendMenuW(p, MF_STRING, IDM_FWD, L"10 秒進む(&F)\t→");
-    AppendMenuW(p, MF_STRING, IDM_PREV, L"前のファイル(&R)\tPageUp");
-    AppendMenuW(p, MF_STRING, IDM_NEXT, L"次のファイル(&N)\tPageDown");
+    AppendMenuW(p, MF_STRING, IDM_BACK, TR(L"10 秒戻る(&B)\t←"));
+    AppendMenuW(p, MF_STRING, IDM_FWD, TR(L"10 秒進む(&F)\t→"));
+    AppendMenuW(p, MF_STRING, IDM_PREV, TR(L"前のファイル(&R)\tPageUp"));
+    AppendMenuW(p, MF_STRING, IDM_NEXT, TR(L"次のファイル(&N)\tPageDown"));
     AppendMenuW(p, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(p, MF_STRING, IDM_VOLUP, L"音量を上げる(&U)\t↑");
-    AppendMenuW(p, MF_STRING, IDM_VOLDOWN, L"音量を下げる(&D)\t↓");
-    AppendMenuW(p, MF_STRING, IDM_MUTE, L"ミュート(&M)\tCtrl+M");
+    AppendMenuW(p, MF_STRING, IDM_VOLUP, TR(L"音量を上げる(&U)\t↑"));
+    AppendMenuW(p, MF_STRING, IDM_VOLDOWN, TR(L"音量を下げる(&D)\t↓"));
+    AppendMenuW(p, MF_STRING, IDM_MUTE, TR(L"ミュート(&M)\tCtrl+M"));
     AppendMenuW(p, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(p, MF_STRING, IDM_AUTONEXT, L"次の曲を続けて再生(&C)");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)p, L"再生(&P)");
+    AppendMenuW(p, MF_STRING, IDM_AUTONEXT, TR(L"次の曲を続けて再生(&C)"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)p, TR(L"再生(&P)"));
     HMENU v = CreatePopupMenu();
-    AppendMenuW(v, MF_STRING, IDM_DETAIL, L"詳細情報(&D)\tCtrl+I");
-    AppendMenuW(v, MF_STRING, IDM_TOPMOST, L"常に手前に表示(&T)\tCtrl+A");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)v, L"表示(&V)");
+    AppendMenuW(v, MF_STRING, IDM_DETAIL, TR(L"詳細情報(&D)\tCtrl+I"));
+    AppendMenuW(v, MF_STRING, IDM_TOPMOST, TR(L"常に手前に表示(&T)\tCtrl+A"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)v, TR(L"表示(&V)"));
     HMENU o = CreatePopupMenu();
-    AppendMenuW(o, MF_STRING, IDM_SETTINGS, L"出力と音質の設定(&O)...\tO");
-    AppendMenuW(o, MF_STRING, IDM_VENDOR, L"ASIO コントロールパネル(&A)...");
+    AppendMenuW(o, MF_STRING, IDM_SETTINGS, TR(L"出力と音質の設定(&O)...\tO"));
+    AppendMenuW(o, MF_STRING, IDM_VENDOR, TR(L"ASIO コントロールパネル(&A)..."));
     AppendMenuW(o, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(o, MF_STRING, IDM_ASSOC, L"FLAC / WAV / DSF / DFF を関連付ける(&R)");
-    AppendMenuW(o, MF_STRING, IDM_UNASSOC, L"関連付けを解除する(&U)");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)o, L"設定(&O)");
+    AppendMenuW(o, MF_STRING, IDM_ASSOC, TR(L"FLAC / WAV / DSF / DFF を関連付ける(&R)"));
+    AppendMenuW(o, MF_STRING, IDM_UNASSOC, TR(L"関連付けを解除する(&U)"));
+    AppendMenuW(o, MF_SEPARATOR, 0, nullptr);
+    HMENU lg = CreatePopupMenu();
+    AppendMenuW(lg, MF_STRING, IDM_LANG_JA, L"日本語");
+    AppendMenuW(lg, MF_STRING, IDM_LANG_EN, L"English");
+    AppendMenuW(o, MF_POPUP, (UINT_PTR)lg, TR(L"言語 / Language"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)o, TR(L"設定(&O)"));
     HMENU hl = CreatePopupMenu();
-    AppendMenuW(hl, MF_STRING, IDM_MANUAL, L"マニュアル(&M)\tF1");
-    AppendMenuW(hl, MF_STRING, IDM_ABOUT, L"バージョン情報(&A)");
-    AppendMenuW(bar, MF_POPUP, (UINT_PTR)hl, L"ヘルプ(&H)");
+    AppendMenuW(hl, MF_STRING, IDM_MANUAL, TR(L"マニュアル(&M)\tF1"));
+    AppendMenuW(hl, MF_STRING, IDM_ABOUT, TR(L"バージョン情報(&A)"));
+    AppendMenuW(bar, MF_POPUP, (UINT_PTR)hl, TR(L"ヘルプ(&H)"));
     return bar;
 }
 
@@ -1126,6 +1157,8 @@ std::wstring app_exe_dir() {
     return dir_name(exe);
 }
 
+bool g_iniIsNew = false;   // 今回の起動で INI を新しく作った (= 初回起動)
+
 // 設定は EXE と同じフォルダの OtonumaPlayer.ini (書き込めない場所なら %APPDATA%\OtonumaPlayer)
 std::wstring app_ini_path() {
     static std::wstring cached;
@@ -1144,6 +1177,7 @@ std::wstring app_ini_path() {
     if (h != INVALID_HANDLE_VALUE) {
         LARGE_INTEGER sz; sz.QuadPart = 0; GetFileSizeEx(h, &sz);
         if (sz.QuadPart == 0) {   // 日本語のデバイス名を保存できるよう UTF-16 で作る
+            g_iniIsNew = true;
             const wchar_t head[] = L"\xFEFF[OtonumaPlayer]\r\n";
             DWORD wr; WriteFile(h, head, (DWORD)(wcslen(head) * sizeof(wchar_t)), &wr, nullptr);
         }
@@ -1155,10 +1189,10 @@ std::wstring app_ini_path() {
 
 void app_set_defaults(PlayerConfig& c) {
     c = PlayerConfig();
-    c.dev[0].name = L"第1デバイス";
+    c.dev[0].name = TR(L"第1デバイス");
     // 第1 (WASAPI 排他) で開けない機器 (Bluetooth ヘッドセットなど) でも、何もしなくても鳴るようにしておく
-    c.dev[1].name = L"第2デバイス"; c.dev[1].s.outType = BS_OUT_WASAPI_SHARED; c.dev[1].enabled = 1;
-    c.dev[2].name = L"第3デバイス"; c.dev[2].s.outType = BS_OUT_WASAPI_SHARED; c.dev[2].enabled = 0;
+    c.dev[1].name = TR(L"第2デバイス"); c.dev[1].s.outType = BS_OUT_WASAPI_SHARED; c.dev[1].enabled = 1;
+    c.dev[2].name = TR(L"第3デバイス"); c.dev[2].s.outType = BS_OUT_WASAPI_SHARED; c.dev[2].enabled = 0;
 }
 
 namespace {
@@ -1272,10 +1306,74 @@ void app_save_settings() {
         put_int_s(kDevSec[i], L"DecodeCore", d.decodeCore);
     }
     put_int(L"MemPlay", c.memPlay); put_int(L"Dither", c.dither); put_int(L"CueGap", c.cueGap);
+    put_str_s(kSec, L"Lang", g_app.lang == OP_LANG_EN ? L"en" : L"ja");
     put_int(L"Volume", g_app.volume);
     put_int(L"AutoNext", g_app.autoNext); put_int(L"TopMost", g_app.topMost); put_int(L"Detail", g_app.detail);
     put_int(L"WinX", g_app.winX); put_int(L"WinY", g_app.winY); put_int(L"WinW", g_app.winW); put_int(L"WinH", g_app.winH);
 }
+namespace {
+// 初回起動時の言語選択。日本語 / English の 2 つのボタンだけの小さなウインドウ。
+int g_langPick = -1;
+LRESULT CALLBACK lang_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    switch (m) {
+    case WM_COMMAND:
+        if (LOWORD(w) == 1 || LOWORD(w) == 2) { g_langPick = LOWORD(w) == 2 ? OP_LANG_EN : OP_LANG_JA; DestroyWindow(h); }
+        return 0;
+    case WM_CLOSE: DestroyWindow(h); return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    case WM_CTLCOLORSTATIC: SetBkMode((HDC)w, TRANSPARENT); return (LRESULT)GetSysColorBrush(COLOR_BTNFACE);
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+int system_lang() { return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_JAPANESE ? OP_LANG_JA : OP_LANG_EN; }
+
+int ask_language(HINSTANCE inst) {
+    const int def = system_lang();
+    WNDCLASSW wc = {};
+    wc.lpfnWndProc = lang_proc; wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.lpszClassName = L"OtonumaPlayerLang";
+    RegisterClassW(&wc);
+    const UINT dpi = GetDpiForSystem();
+    auto S2 = [dpi](int v) { return MulDiv(v, (int)dpi, 96); };
+    RECT rc = { 0, 0, S2(340), S2(130) };
+    const DWORD style = WS_POPUP | WS_CAPTION | WS_SYSMENU;
+    AdjustWindowRectEx(&rc, style, FALSE, WS_EX_DLGMODALFRAME);
+    int w = rc.right - rc.left, hgt = rc.bottom - rc.top;
+    HWND h = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_TOPMOST, wc.lpszClassName, L"OtonumaPlayer", style,
+                             (GetSystemMetrics(SM_CXSCREEN) - w) / 2, (GetSystemMetrics(SM_CYSCREEN) - hgt) / 2, w, hgt,
+                             nullptr, nullptr, inst, nullptr);
+    if (!h) return def;
+    HFONT font = app_make_font(dpi, 10, false);
+    auto mk = [&](const wchar_t* cls, const wchar_t* t, DWORD st, int x, int y, int cw, int ch, int id) {
+        HWND c = CreateWindowExW(0, cls, t, WS_CHILD | WS_VISIBLE | st, S2(x), S2(y), S2(cw), S2(ch), h, (HMENU)(INT_PTR)id, inst, nullptr);
+        SendMessageW(c, WM_SETFONT, (WPARAM)font, TRUE);
+        return c;
+    };
+    mk(L"STATIC", L"表示する言語を選んでください。\nChoose the display language.", SS_CENTER, 10, 16, 320, 44, -1);
+    HWND bj = mk(L"BUTTON", L"日本語", (def == OP_LANG_JA ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) | WS_TABSTOP, 40, 76, 120, 34, 1);
+    HWND be = mk(L"BUTTON", L"English", (def == OP_LANG_EN ? BS_DEFPUSHBUTTON : BS_PUSHBUTTON) | WS_TABSTOP, 180, 76, 120, 34, 2);
+    ShowWindow(h, SW_SHOW);
+    SetForegroundWindow(h);
+    SetFocus(def == OP_LANG_EN ? be : bj);
+    g_langPick = -1;
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == WM_KEYDOWN && msg.wParam == VK_RETURN) {   // Enter はフォーカスのあるボタン
+            HWND f = GetFocus();
+            if (f == bj || f == be) { SendMessageW(h, WM_COMMAND, f == be ? 2 : 1, 0); continue; }
+        }
+        if (IsDialogMessageW(h, &msg)) continue;
+        TranslateMessage(&msg); DispatchMessageW(&msg);
+    }
+    DeleteObject(font);
+    return g_langPick >= 0 ? g_langPick : def;   // 選ばずに閉じたら Windows の表示言語に合わせる
+}
+}
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     // コマンドライン: 最初の引数を再生するファイルとして扱う
     std::vector<std::wstring> args;
@@ -1310,7 +1408,16 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     INITCOMMONCONTROLSEX ic = { sizeof ic, ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&ic);
-    app_load_settings();
+    // 言語: 初回起動 (INI が無い) なら選んでもらう。INI に指定が無ければ Windows の表示言語に合わせる。
+    app_ini_path();
+    if (g_iniIsNew) g_app.lang = ask_language(inst);
+    else {
+        std::wstring lg = ini_str_s(kSec, L"Lang");
+        g_app.lang = lg == L"en" ? OP_LANG_EN : (lg == L"ja" ? OP_LANG_JA : system_lang());
+    }
+    op_set_lang(g_app.lang);
+    { int lang = g_app.lang; app_load_settings(); g_app.lang = lang; }
+    if (g_iniIsNew) app_save_settings();
 
     WNDCLASSEXW wc = {}; wc.cbSize = sizeof wc;
     wc.style = CS_DBLCLKS;

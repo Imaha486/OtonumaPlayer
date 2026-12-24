@@ -24,6 +24,7 @@ add_executable(OtonumaPlayer WIN32
   src/decode/dec_cue.cpp
   src/decode/dec_dsd2pcm.cpp
   src/engine/util.cpp
+  src/common/lang.cpp
   src/backend/backend_common.cpp
   src/backend/be_null.cpp
   src/backend/be_wasapi.cpp

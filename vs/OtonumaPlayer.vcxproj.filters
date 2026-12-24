@@ -57,6 +57,9 @@
     <ClCompile Include="..\src\engine\util.cpp">
       <Filter>src\engine</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\common\lang.cpp">
+      <Filter>src\common</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\backend\backend_common.cpp">
       <Filter>src\backend</Filter>
     </ClCompile>
@@ -99,6 +102,9 @@
       <Filter>src\backend</Filter>
     </ClInclude>
     <ClInclude Include="..\src\common\bs_common.h">
+      <Filter>src\common</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\common\lang.h">
       <Filter>src\common</Filter>
     </ClInclude>
     <ClInclude Include="..\src\common\asio_abi.h">

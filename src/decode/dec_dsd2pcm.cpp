@@ -2,6 +2,7 @@
 //
 // DSD (1bit) にローパスフィルターをかけながら間引いて、88.2 kHz (48k 系の DSD なら 96 kHz) の PCM にする。
 // フィルターは窓関数法 (カイザー窓) の FIR。1 バイト (8 サンプル) 単位の表引きで計算する。
+#include "../common/lang.h"
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
@@ -53,7 +54,7 @@ public:
         info_.bits = 32;
         info_.isFloat = false;
         info_.total = si.total / (uint64_t)bpo_;
-        info_.codec = si.codec + L"→PCM";
+        info_.codec = si.codec + TR(L"→PCM");
         info_.converted = true;
     }
     std::unique_ptr<Decoder> release_inner() { return std::move(in_); }

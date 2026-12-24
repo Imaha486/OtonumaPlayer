@@ -1,3 +1,4 @@
+#include "../common/lang.h"
 #include "backend.h"
 #include "backend_util.h"
 
@@ -18,7 +19,7 @@ void bs_enum_devices(int outType, std::vector<BsDeviceInfo>& out) {
     case BS_OUT_ASIO: bs_enum_asio(out); break;
     case BS_OUT_WASAPI: case BS_OUT_WASAPI_SHARED: bs_enum_wasapi(out); break;
     case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: bs_enum_ks(out); break;
-    case BS_OUT_NULL: out.push_back(BsDeviceInfo{ L"null", L"null（音は出さない・試験用）" }); break;
+    case BS_OUT_NULL: out.push_back(BsDeviceInfo{ L"null", TR(L"null（音は出さない・試験用）") }); break;
     }
 }
 
@@ -27,11 +28,11 @@ bool bs_pcm_target(const BsOpenRequest& rq, double& devRate, bool& dop, std::wst
     devRate = rq.hostRate;
     if (rq.dsd) {
         if (rq.dsdMode == BS_DSD_NATIVE) {
-            err = L"この出力方式はネイティブ DSD に対応していません (DoP を使うか ASIOにしてください)";
+            err = TR(L"この出力方式はネイティブ DSD に対応していません (DoP を使うか ASIOにしてください)");
             return false;
         }
         if (rq.s && rq.hostRate > bs_dop_max_rate(rq.s->dopMax) + 1.0) {
-            err = L"DoP で送れる上限を超えた DSD レートです (設定の「DoP 上限」を確認するか、ネイティブ DSD に対応した ASIOを使ってください)";
+            err = TR(L"DoP で送れる上限を超えた DSD レートです (設定の「DoP 上限」を確認するか、ネイティブ DSD に対応した ASIOを使ってください)");
             return false;
         }
         dop = true;

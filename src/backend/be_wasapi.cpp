@@ -1,4 +1,5 @@
 // be_wasapi.cpp - WASAPI 排他モード出力 (イベント駆動 / タイマー駆動)
+#include "../common/lang.h"
 #include "backend_util.h"
 #include "../engine/util.h"
 #include <objbase.h>
@@ -61,12 +62,12 @@ public:
     bool attach(const std::wstring& id, void*, std::wstring& err) override {
         detach();
         IMMDeviceEnumerator* en = make_enumerator();
-        if (!en) { err = L"MMDeviceEnumerator を作れません"; return false; }
+        if (!en) { err = TR(L"MMDeviceEnumerator を作れません"); return false; }
         HRESULT hr;
         if (id.empty()) hr = en->GetDefaultAudioEndpoint(eRender, eConsole, &dev_);
         else hr = en->GetDevice(id.c_str(), &dev_);
         en->Release();
-        if (FAILED(hr) || !dev_) { err = bs_hr_str(L"出力デバイスが見つかりません", hr); dev_ = nullptr; return false; }
+        if (FAILED(hr) || !dev_) { err = bs_hr_str(TR(L"出力デバイスが見つかりません"), hr); dev_ = nullptr; return false; }
         name_ = device_friendly_name(dev_);
         return true;
     }
@@ -89,14 +90,14 @@ public:
 
     bool open(const BsOpenRequest& rq, BsEngineIO* io, BsFormat& fmt, std::wstring& err) override {
         close();
-        if (!dev_) { err = L"デバイスがありません"; return false; }
+        if (!dev_) { err = TR(L"デバイスがありません"); return false; }
         double rate; bool dop;
         if (!bs_pcm_target(rq, rate, dop, err)) return false;
         io_ = io; s_ = *rq.s;
         eventMode_ = s_.driveMode == BS_DRIVE_EVENT;
 
         HRESULT hr = dev_->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&ac_);
-        if (FAILED(hr)) { err = bs_hr_str(L"IAudioClient を作れません", hr); return false; }
+        if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioClient を作れません"), hr); return false; }
 
         // 形式: 32/32 → 24/32 → 24/24 → 16/16
         BsWaveFormatExtensible w; bool found = false;
@@ -107,7 +108,7 @@ public:
                 found = true; break;
             }
         }
-        if (!found) { err = L"デバイスがこの形式・レートを排他モードで受け付けません"; close(); return false; }
+        if (!found) { err = TR(L"デバイスがこの形式・レートを排他モードで受け付けません"); close(); return false; }
 
         REFERENCE_TIME defP = 0, minP = 0;
         ac_->GetDevicePeriod(&defP, &minP);
@@ -125,10 +126,10 @@ public:
         std::vector<Try> tries;
         if (eventMode_) tries.push_back(Try{ period, period, true, L"" });
         else {
-            tries.push_back(Try{ period * 4, period, false, L"4周期" });
-            tries.push_back(Try{ period * 4, 0, false, L"4周期/既定周期" });
-            tries.push_back(Try{ period * 2, period, false, L"2周期" });
-            tries.push_back(Try{ period, period, true, L"1周期(通知形式)" });
+            tries.push_back(Try{ period * 4, period, false, TR(L"4周期") });
+            tries.push_back(Try{ period * 4, 0, false, TR(L"4周期/既定周期") });
+            tries.push_back(Try{ period * 2, period, false, TR(L"2周期") });
+            tries.push_back(Try{ period, period, true, TR(L"1周期(通知形式)") });
         }
         std::wstring errs;
         evInit_ = false;
@@ -138,7 +139,7 @@ public:
             if (t > 0 || !ac_) {
                 safe_release(ac_);
                 hr = dev_->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&ac_);
-                if (FAILED(hr)) { err = bs_hr_str(L"IAudioClient を作れません", hr); return false; }
+                if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioClient を作れません"), hr); return false; }
             }
             DWORD flags = AUDCLNT_STREAMFLAGS_NOPERSIST | (tries[t].evFlag ? AUDCLNT_STREAMFLAGS_EVENTCALLBACK : 0);
             REFERENCE_TIME bufDur = tries[t].buf, perArg = tries[t].per;
@@ -149,7 +150,7 @@ public:
                 ac_->GetBufferSize(&frames);
                 safe_release(ac_);
                 hr = dev_->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&ac_);
-                if (FAILED(hr)) { err = bs_hr_str(L"IAudioClient を作り直せません", hr); return false; }
+                if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioClient を作り直せません"), hr); return false; }
                 REFERENCE_TIME aligned = (REFERENCE_TIME)(1e7 * frames / rate + 0.5);
                 if (perArg == bufDur) perArg = aligned;
                 bufDur = aligned;
@@ -161,8 +162,8 @@ public:
             errs += b;
         }
         if (FAILED(hr)) {
-            err = hr == AUDCLNT_E_DEVICE_IN_USE ? bs_hr_str(L"デバイスが他のアプリに使われています", hr)
-                                                : L"排他モードで初期化できません (" + errs + L")";
+            err = hr == AUDCLNT_E_DEVICE_IN_USE ? bs_hr_str(TR(L"デバイスが他のアプリに使われています"), hr)
+                                                : TR(L"排他モードで初期化できません (") + errs + L")";
             close(); return false;
         }
         UINT32 bf = 0;
@@ -179,10 +180,10 @@ public:
             if (chunk_ == 0) chunk_ = 1;
         }
         hr = ac_->GetService(kIID_IAudioRenderClient, (void**)&rc_);
-        if (FAILED(hr)) { err = bs_hr_str(L"IAudioRenderClient を取得できません", hr); close(); return false; }
+        if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioRenderClient を取得できません"), hr); close(); return false; }
         fmt_ = fmt;
         wchar_t b[160];
-        swprintf(b, 160, L"WASAPI 排他 %ls%ls%ls / %d/%d bit / バッファ %u フレーム", eventMode_ ? L"イベント駆動" : L"タイマー駆動",
+        swprintf(b, 160, TR(L"WASAPI 排他 %ls%ls%ls / %d/%d bit / バッファ %u フレーム"), eventMode_ ? TR(L"イベント駆動") : TR(L"タイマー駆動"),
                  used[0] ? L" " : L"", used, fmt.validBits, fmt.containerBits, bufFrames_);
         info_ = b;
         return true;
@@ -202,7 +203,7 @@ public:
         th_ = CreateThread(nullptr, 0, s_run, this, 0, nullptr);
         WaitForSingleObject(startedEv_, 3000);
         CloseHandle(startedEv_); startedEv_ = nullptr;
-        if (FAILED(startHr_)) { err = bs_hr_str(L"再生を開始できません", startHr_); stop(); return false; }
+        if (FAILED(startHr_)) { err = bs_hr_str(TR(L"再生を開始できません"), startHr_); stop(); return false; }
         return true;
     }
 
@@ -241,7 +242,7 @@ private:
             for (;;) {
                 DWORD r = WaitForMultipleObjects(2, hs, FALSE, 2000);
                 if (r == WAIT_OBJECT_0) break;
-                if (r == WAIT_TIMEOUT) { io_->report_error(L"WASAPI: デバイスからの通知が来ません"); continue; }
+                if (r == WAIT_TIMEOUT) { io_->report_error(TR(L"WASAPI: デバイスからの通知が来ません")); continue; }
                 io_->wake_mark();
                 io_->out_thread_poll();
                 BYTE* p = nullptr;
@@ -310,15 +311,15 @@ public:
     bool attach(const std::wstring& id, void*, std::wstring& err) override {
         detach();
         IMMDeviceEnumerator* en = make_enumerator();
-        if (!en) { err = L"MMDeviceEnumerator を作れません"; return false; }
+        if (!en) { err = TR(L"MMDeviceEnumerator を作れません"); return false; }
         HRESULT hr;
         if (id.empty()) hr = en->GetDefaultAudioEndpoint(eRender, eConsole, &dev_);
         else hr = en->GetDevice(id.c_str(), &dev_);
         en->Release();
-        if (FAILED(hr) || !dev_) { err = bs_hr_str(L"出力デバイスが見つかりません", hr); dev_ = nullptr; return false; }
+        if (FAILED(hr) || !dev_) { err = bs_hr_str(TR(L"出力デバイスが見つかりません"), hr); dev_ = nullptr; return false; }
         DWORD state = 0;
         if (SUCCEEDED(dev_->GetState(&state)) && state != DEVICE_STATE_ACTIVE) {
-            err = L"出力デバイスが接続されていません"; safe_release(dev_); return false;
+            err = TR(L"出力デバイスが接続されていません"); safe_release(dev_); return false;
         }
         name_ = device_friendly_name(dev_);
         return true;
@@ -328,8 +329,8 @@ public:
 
     bool open(const BsOpenRequest& rq, BsEngineIO* io, BsFormat& fmt, std::wstring& err) override {
         close();
-        if (!dev_) { err = L"デバイスがありません"; return false; }
-        if (rq.dsd) { err = L"共有モードでは DSD をそのまま送れません"; return false; }
+        if (!dev_) { err = TR(L"デバイスがありません"); return false; }
+        if (rq.dsd) { err = TR(L"共有モードでは DSD をそのまま送れません"); return false; }
         io_ = io;
         const double rate = rq.hostRate;
         // Windows のミキサーが受け取れる形式に自動変換させる。バッファは 100 ms。
@@ -339,12 +340,12 @@ public:
         for (auto& c : bs_pcm_candidates(false)) {
             safe_release(ac_);
             hr = dev_->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&ac_);
-            if (FAILED(hr)) { err = bs_hr_str(L"IAudioClient を作れません", hr); return false; }
+            if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioClient を作れません"), hr); return false; }
             BsWaveFormatExtensible w; bs_fill_wfx(w, rate, rq.channels, c.container, c.valid);
             hr = ac_->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1000000, 0, (WAVEFORMATEX*)&w, nullptr);
             if (SUCCEEDED(hr)) { bs_set_fmt(fmt, rate, rq.channels, c.container, c.valid, false); ok = true; break; }
         }
-        if (!ok) { err = bs_hr_str(L"共有モードで初期化できません", hr); close(); return false; }
+        if (!ok) { err = bs_hr_str(TR(L"共有モードで初期化できません"), hr); close(); return false; }
         UINT32 bf = 0;
         ac_->GetBufferSize(&bf);
         bufFrames_ = bf;
@@ -358,16 +359,16 @@ public:
         ev_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         ac_->SetEventHandle(ev_);
         hr = ac_->GetService(kIID_IAudioRenderClient, (void**)&rc_);
-        if (FAILED(hr)) { err = bs_hr_str(L"IAudioRenderClient を取得できません", hr); close(); return false; }
+        if (FAILED(hr)) { err = bs_hr_str(TR(L"IAudioRenderClient を取得できません"), hr); close(); return false; }
         fmt_ = fmt;
         unsigned mixRate = 0;
         WAVEFORMATEX* mix = nullptr;
         if (SUCCEEDED(ac_->GetMixFormat(&mix)) && mix) { mixRate = mix->nSamplesPerSec; CoTaskMemFree(mix); }
         wchar_t b[200];
         if (mixRate && mixRate != (unsigned)(rate + 0.5))
-            swprintf(b, 200, L"WASAPI 共有 / Windows が %.6g kHz → %.6g kHz に変換 / バッファ %u フレーム", rate / 1000.0, mixRate / 1000.0, bufFrames_);
+            swprintf(b, 200, TR(L"WASAPI 共有 / Windows が %.6g kHz → %.6g kHz に変換 / バッファ %u フレーム"), rate / 1000.0, mixRate / 1000.0, bufFrames_);
         else
-            swprintf(b, 200, L"WASAPI 共有 / Windows のミキサー経由 / バッファ %u フレーム", bufFrames_);
+            swprintf(b, 200, TR(L"WASAPI 共有 / Windows のミキサー経由 / バッファ %u フレーム"), bufFrames_);
         info_ = b;
         return true;
     }
@@ -385,7 +386,7 @@ public:
         th_ = CreateThread(nullptr, 0, s_run, this, 0, nullptr);
         WaitForSingleObject(startedEv_, 3000);
         CloseHandle(startedEv_); startedEv_ = nullptr;
-        if (FAILED(startHr_)) { err = bs_hr_str(L"再生を開始できません", startHr_); stop(); return false; }
+        if (FAILED(startHr_)) { err = bs_hr_str(TR(L"再生を開始できません"), startHr_); stop(); return false; }
         return true;
     }
     void stop() override {
@@ -436,7 +437,7 @@ private:
                 // 機器が外れた・電源が切れた (Bluetooth の切断など)。次に使える出力先で開き直してもらう。
                 if (hr == AUDCLNT_E_DEVICE_INVALIDATED || r == WAIT_TIMEOUT) {
                     lost = true;
-                    io_->report_error(L"出力デバイスとの接続が切れました");
+                    io_->report_error(TR(L"出力デバイスとの接続が切れました"));
                     io_->request_reopen();
                 }
             }
@@ -464,7 +465,7 @@ void bs_enum_wasapi(std::vector<BsDeviceInfo>& out) {
     ComScope com;
     IMMDeviceEnumerator* en = make_enumerator();
     if (!en) return;
-    out.push_back(BsDeviceInfo{ L"", L"（既定の出力デバイス）" });
+    out.push_back(BsDeviceInfo{ L"", TR(L"（既定の出力デバイス）") });
     IMMDeviceCollection* col = nullptr;
     if (SUCCEEDED(en->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col)) && col) {
         UINT n = 0; col->GetCount(&n);

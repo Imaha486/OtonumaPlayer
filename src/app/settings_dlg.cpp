@@ -5,6 +5,7 @@
 //   2. 「この設定で試す」で実際に鳴らして確かめる (登録済みのプリセットは変わらない)
 //   3. 鳴ったら「第1に登録」「第2に登録」「第3に登録」のどれかで、優先順位を選んで登録する
 // 再生時は第1から順に試し、最初に開けたデバイスプリセットで鳴らす。
+#include "../common/lang.h"
 #include "app.h"
 #include <commctrl.h>
 #include <initializer_list>
@@ -30,6 +31,7 @@ struct Dlg {
     PlayerConfig work;            // 登録済みのプリセットと共通設定
     DevPreset edit;               // 下の欄で調整中の設定
     std::vector<BsDeviceInfo> devs;
+    int missingIndex = -1;        // devs の中で、今つながっていないデバイスの行
     std::wstring lastStatus;
     int S(int v) const { return MulDiv(v, (int)dpi, 96); }
 };
@@ -78,6 +80,7 @@ void fill_devices() {
     SendMessageW(c, CB_RESETCONTENT, 0, 0);
     std::vector<BsDeviceInfo>& devs = g_d->devs;
     devs.clear();
+    g_d->missingIndex = -1;
     HCURSOR old = SetCursor(LoadCursorW(nullptr, IDC_WAIT));
     bs_enum_devices(type, devs);
     SetCursor(old);
@@ -89,8 +92,9 @@ void fill_devices() {
         if (devs[i].id == want) pick = (int)i;
     }
     if (pick < 0 && !want.empty()) {
-        std::wstring n = g_d->edit.devName.empty() ? L"（未接続のデバイス）" : g_d->edit.devName + L"（未接続）";
+        std::wstring n = g_d->edit.devName.empty() ? TR(L"（未接続のデバイス）") : g_d->edit.devName + TR(L"（未接続）");
         devs.push_back(BsDeviceInfo{ want, n });
+        g_d->missingIndex = (int)devs.size() - 1;
         SendMessageW(c, CB_ADDSTRING, 0, (LPARAM)n.c_str());
         pick = (int)devs.size() - 1;
     }
@@ -133,9 +137,8 @@ void from_controls() {
     int i = cur(IDC_DEV);
     if (i >= 0 && i < (int)g_d->devs.size()) {
         if (std::wstring* f = dev_field(s, s.outType)) *f = g_d->devs[(size_t)i].id;
-        std::wstring n = g_d->devs[(size_t)i].name;
-        size_t cut = n.find(L"（未接続");
-        d.devName = cut == std::wstring::npos ? n : (cut ? n.substr(0, cut) : d.devName);
+        // つながっていないデバイスの行 (「…（未接続）」) を選んでいるときは、保存してある表示名をそのまま使う
+        if (i != g_d->missingIndex) d.devName = g_d->devs[(size_t)i].name;
     }
     wchar_t nb[64] = {0}; GetDlgItemTextW(g_d->hwnd, IDC_NAME, nb, 64);
     d.name = nb;
@@ -163,12 +166,12 @@ void from_controls() {
 // 登録済みプリセットの 1 行の説明: 「名前 ― 方式 / デバイス / 10 Hz」
 std::wstring summary(const DevPreset& d) {
     wchar_t hz[32]; swprintf(hz, 32, L"%.4g Hz", d.s.pacerHz);
-    std::wstring t = d.name.empty() ? L"(名前なし)" : d.name;
-    t += L" ― "; t += bs_out_type_name(d.s.outType);
+    std::wstring t = d.name.empty() ? TR(L"(名前なし)") : d.name;
+    t += TR(L" ― "); t += bs_out_type_name(d.s.outType);
     BsSettings tmp = d.s;
     std::wstring* f = dev_field(tmp, d.s.outType);
     if (!d.devName.empty()) t += L" / " + d.devName;
-    else if (f && f->empty() && (d.s.outType == BS_OUT_WASAPI || d.s.outType == BS_OUT_WASAPI_SHARED)) t += L" / 既定の出力デバイス";
+    else if (f && f->empty() && (d.s.outType == BS_OUT_WASAPI || d.s.outType == BS_OUT_WASAPI_SHARED)) t += TR(L" / 既定の出力デバイス");
     if (d.s.outType != BS_OUT_WASAPI_SHARED) t += std::wstring(L" / ") + hz;
     return t;
 }
@@ -204,7 +207,7 @@ void try_now() {
     commit(false);                 // メモリ再生などの共通設定は先に反映
     g_player.set_trial(&g_d->edit, true);
     g_d->trying = true;
-    set_status(L"試しています...");
+    set_status(TR(L"試しています..."));
 }
 
 // 第 n (0〜2) に登録する
@@ -212,14 +215,14 @@ void register_to(int n) {
     from_controls();
     DevPreset d = g_d->edit;
     d.enabled = 1;
-    if (d.name.empty()) { wchar_t b[32]; swprintf(b, 32, L"第%dデバイス", n + 1); d.name = b; }
+    if (d.name.empty()) { wchar_t b[32]; swprintf(b, 32, TR(L"第%dデバイス"), n + 1); d.name = b; }
     g_d->work.dev[n] = d;
     g_d->edit = d;
     to_controls();
     show_presets();
     // 試している最中ならそのまま鳴らし続ける (閉じたときに通常の優先順位に戻る)。そうでなければ今の再生に反映する。
     commit(!g_d->trying);
-    wchar_t b[96]; swprintf(b, 96, L"第%dに登録しました。", n + 1);
+    wchar_t b[96]; swprintf(b, 96, TR(L"第%dに登録しました。"), n + 1);
     set_status(b);
 }
 
@@ -227,7 +230,7 @@ void register_to(int n) {
 void load_from(int n) {
     g_d->edit = g_d->work.dev[n];
     to_controls();
-    wchar_t b[96]; swprintf(b, 96, L"第%dの設定を呼び出しました。変えたあと「この設定で試す」で確かめられます。", n + 1);
+    wchar_t b[96]; swprintf(b, 96, TR(L"第%dの設定を呼び出しました。変えたあと「この設定で試す」で確かめられます。"), n + 1);
     set_status(b);
 }
 
@@ -264,102 +267,102 @@ void poll_status() {
     if (!g_d->trying) return;
     PlayerStatus st;
     g_player.get_status(st);
-    if (!st.lastError.empty()) { set_status(L"鳴らせませんでした: " + st.lastError); return; }
-    if (st.path.empty()) { set_status(L"曲が開かれていません。メイン画面で曲を開いてから試してください。"); return; }
+    if (!st.lastError.empty()) { set_status(TR(L"鳴らせませんでした: ") + st.lastError); return; }
+    if (st.path.empty()) { set_status(TR(L"曲が開かれていません。メイン画面で曲を開いてから試してください。")); return; }
     if (st.streamOpen && st.preset == 3) {
-        wchar_t b[64]; swprintf(b, 64, L" / 途切れ %u 回", st.underruns);
-        set_status(L"この設定で再生中: " + st.deviceName + L" / " + st.backendInfo + b);
-    } else set_status(L"試しています...");
+        wchar_t b[64]; swprintf(b, 64, TR(L" / 途切れ %u 回"), st.underruns);
+        set_status(TR(L"この設定で再生中: ") + st.deviceName + L" / " + st.backendInfo + b);
+    } else set_status(TR(L"試しています..."));
 }
 
 void build() {
     const int L1 = 16, C1 = 150, L2 = 330, C2 = 470, CW = 140, R = 24;
     int y = 8;
-    group(L"登録済みのデバイスプリセット（再生時は第1から順に試し、最初に使えたもので鳴らします）", 8, y, 624, 22 + R * 3);
+    group(TR(L"登録済みのデバイスプリセット（再生時は第1から順に試し、最初に使えたもので鳴らします）"), 8, y, 624, 22 + R * 3);
     for (int i = 0; i < 3; i++) {
-        wchar_t b[16]; swprintf(b, 16, L"第%d", i + 1);
+        wchar_t b[16]; swprintf(b, 16, TR(L"第%d"), i + 1);
         HWND c = check(IDC_USE1 + i, b, L1, y + 21 + R * i, 50);
         if (i == 0) EnableWindow(c, FALSE);
         mk(L"STATIC", L"", SS_LEFT | SS_ENDELLIPSIS | SS_NOPREFIX, L1 + 54, y + 23 + R * i, 460, 18, IDC_SUM1 + i);
-        mk(L"BUTTON", L"呼び出す", BS_PUSHBUTTON | WS_TABSTOP, 540, y + 17 + R * i, 80, 24, IDC_LOAD1 + i);
+        mk(L"BUTTON", TR(L"呼び出す"), BS_PUSHBUTTON | WS_TABSTOP, 540, y + 17 + R * i, 80, 24, IDC_LOAD1 + i);
     }
     y += 26 + R * 3;
 
-    group(L"調整する設定（鳴ることを確かめてから、下のボタンで登録します）", 8, y, 624, 20 + R * 2);
-    label(L"出力方式", L1, y + 19, 130); combo(IDC_OUT, C1, y + 17, 220);
-    mk(L"BUTTON", L"ASIO パネル...", BS_PUSHBUTTON | WS_TABSTOP, 500, y + 17, 120, 24, IDC_VENDOR);
-    label(L"デバイス", L1, y + 19 + R, 130); combo(IDC_DEV, C1, y + 17 + R, 470);
+    group(TR(L"調整する設定（鳴ることを確かめてから、下のボタンで登録します）"), 8, y, 624, 20 + R * 2);
+    label(TR(L"出力方式"), L1, y + 19, 130); combo(IDC_OUT, C1, y + 17, 220);
+    mk(L"BUTTON", TR(L"ASIO パネル..."), BS_PUSHBUTTON | WS_TABSTOP, 500, y + 17, 120, 24, IDC_VENDOR);
+    label(TR(L"デバイス"), L1, y + 19 + R, 130); combo(IDC_DEV, C1, y + 17 + R, 470);
     y += 24 + R * 2;
 
-    group(L"DAC への受け渡し", 8, y, 624, 20 + R * 4);
-    label(L"受け渡し周期 (Hz)", L1, y + 19, 130); edit(IDC_HZ, C1, y + 17, 70);
-    label(L"駆動方式", L2, y + 19, 130); combo(IDC_DRIVE, C2, y + 17, CW);
-    label(L"先読みバッファ (秒)", L1, y + 19 + R, 130); edit(IDC_PREFILL, C1, y + 17 + R, 70);
-    label(L"スピン時間 (μs)", L2, y + 19 + R, 130); edit(IDC_SPIN, C2, y + 17 + R, 70);
-    label(L"KS キュー数", L1, y + 19 + R * 2, 130); edit(IDC_KSQ, C1, y + 17 + R * 2, 70);
-    label(L"WaveRT 先行量 (ms)", L2, y + 19 + R * 2, 130); edit(IDC_RTLEAD, C2, y + 17 + R * 2, 70);
-    label(L"開始時の無音 (ms)", L1, y + 19 + R * 3, 130); edit(IDC_SILENCE, C1, y + 17 + R * 3, 70);
-    label(L"ASIO 先頭チャンネル", L2, y + 19 + R * 3, 130); edit(IDC_ASIOCH, C2, y + 17 + R * 3, 70);
+    group(TR(L"DAC への受け渡し"), 8, y, 624, 20 + R * 4);
+    label(TR(L"受け渡し周期 (Hz)"), L1, y + 19, 130); edit(IDC_HZ, C1, y + 17, 70);
+    label(TR(L"駆動方式"), L2, y + 19, 130); combo(IDC_DRIVE, C2, y + 17, CW);
+    label(TR(L"先読みバッファ (秒)"), L1, y + 19 + R, 130); edit(IDC_PREFILL, C1, y + 17 + R, 70);
+    label(TR(L"スピン時間 (μs)"), L2, y + 19 + R, 130); edit(IDC_SPIN, C2, y + 17 + R, 70);
+    label(TR(L"KS キュー数"), L1, y + 19 + R * 2, 130); edit(IDC_KSQ, C1, y + 17 + R * 2, 70);
+    label(TR(L"WaveRT 先行量 (ms)"), L2, y + 19 + R * 2, 130); edit(IDC_RTLEAD, C2, y + 17 + R * 2, 70);
+    label(TR(L"開始時の無音 (ms)"), L1, y + 19 + R * 3, 130); edit(IDC_SILENCE, C1, y + 17 + R * 3, 70);
+    label(TR(L"ASIO 先頭チャンネル"), L2, y + 19 + R * 3, 130); edit(IDC_ASIOCH, C2, y + 17 + R * 3, 70);
     y += 24 + R * 4;
 
-    group(L"スレッドと OS", 8, y, 624, 20 + R * 3);
-    label(L"出力スレッド優先度", L1, y + 19, 130); combo(IDC_PRIO, C1, y + 17, 170);
-    label(L"タイマー分解能", L2, y + 19, 130); combo(IDC_TIMER, C2, y + 17, CW);
-    label(L"出力スレッドのコア", L1, y + 19 + R, 130); combo(IDC_CORE, C1, y + 17 + R, 100);
-    label(L"デコードのコア", L2, y + 19 + R, 130); combo(IDC_DCORE, C2, y + 17 + R, 100);
-    label(L"プロセス優先度", L1, y + 19 + R * 2, 130); combo(IDC_PROC, C1, y + 17 + R * 2, 100);
-    check(IDC_MEMLOCK, L"バッファを物理メモリに固定する", L2, y + 19 + R * 2, 280);
+    group(TR(L"スレッドと OS"), 8, y, 624, 20 + R * 3);
+    label(TR(L"出力スレッド優先度"), L1, y + 19, 130); combo(IDC_PRIO, C1, y + 17, 170);
+    label(TR(L"タイマー分解能"), L2, y + 19, 130); combo(IDC_TIMER, C2, y + 17, CW);
+    label(TR(L"出力スレッドのコア"), L1, y + 19 + R, 130); combo(IDC_CORE, C1, y + 17 + R, 100);
+    label(TR(L"デコードのコア"), L2, y + 19 + R, 130); combo(IDC_DCORE, C2, y + 17 + R, 100);
+    label(TR(L"プロセス優先度"), L1, y + 19 + R * 2, 130); combo(IDC_PROC, C1, y + 17 + R * 2, 100);
+    check(IDC_MEMLOCK, TR(L"バッファを物理メモリに固定する"), L2, y + 19 + R * 2, 280);
     y += 24 + R * 3;
 
-    group(L"DSD ほか", 8, y, 624, 20 + R * 2);
-    label(L"DSD の送り方", L1, y + 19, 130); combo(IDC_DSD, C1, y + 17, 170);
-    label(L"DoP で送る上限", L2, y + 19, 130); combo(IDC_DOPMAX, C2, y + 17, CW);
-    label(L"調整のひな形", L1, y + 19 + R, 130); combo(IDC_TEMPLATE, C1, y + 17 + R, 170);
-    check(IDC_KSFB, L"KS で開けないときは WASAPI 排他に切り替える", L2, y + 19 + R, 290);
+    group(TR(L"DSD ほか"), 8, y, 624, 20 + R * 2);
+    label(TR(L"DSD の送り方"), L1, y + 19, 130); combo(IDC_DSD, C1, y + 17, 170);
+    label(TR(L"DoP で送る上限"), L2, y + 19, 130); combo(IDC_DOPMAX, C2, y + 17, CW);
+    label(TR(L"調整のひな形"), L1, y + 19 + R, 130); combo(IDC_TEMPLATE, C1, y + 17 + R, 170);
+    check(IDC_KSFB, TR(L"KS で開けないときは WASAPI 排他に切り替える"), L2, y + 19 + R, 290);
     y += 26 + R * 2;
 
     // 試す → 登録
-    label(L"プリセットの名前", L1, y + 2, 130); edit(IDC_NAME, C1, y, 170);
-    button(IDC_TRY, L"この設定で試す", 330, y - 2, 110, true);
-    button(IDC_REG1, L"第1に登録", 446, y - 2, 60);
-    button(IDC_REG2, L"第2に登録", 508, y - 2, 60);
-    button(IDC_REG3, L"第3に登録", 570, y - 2, 60);
+    label(TR(L"プリセットの名前"), L1, y + 2, 130); edit(IDC_NAME, C1, y, 170);
+    button(IDC_TRY, TR(L"この設定で試す"), 330, y - 2, 110, true);
+    button(IDC_REG1, TR(L"第1に登録"), 446, y - 2, 60);
+    button(IDC_REG2, TR(L"第2に登録"), 508, y - 2, 60);
+    button(IDC_REG3, TR(L"第3に登録"), 570, y - 2, 60);
     y += 30;
     mk(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, L1, y, 610, 32, IDC_STATUS);
     y += 34;
 
-    group(L"全デバイス共通", 8, y, 624, 20 + 22 * 2);
-    check(IDC_MEMPLAY, L"ファイル全体をメモリに読み込んでから再生する", L1, y + 17, 300);
-    check(IDC_CUEGAP, L"CUE のプリギャップを再現する", L2, y + 17, 290);
-    check(IDC_DITHER, L"音量を下げたときに TPDF ディザをかける", L1, y + 40, 300);
-    button(IDCANCEL, L"閉じる", 534, y + 30, 86);
+    group(TR(L"全デバイス共通"), 8, y, 624, 20 + 22 * 2);
+    check(IDC_MEMPLAY, TR(L"ファイル全体をメモリに読み込んでから再生する"), L1, y + 17, 300);
+    check(IDC_CUEGAP, TR(L"CUE のプリギャップを再現する"), L2, y + 17, 290);
+    check(IDC_DITHER, TR(L"音量を下げたときに TPDF ディザをかける"), L1, y + 40, 300);
+    button(IDCANCEL, TR(L"閉じる"), 534, y + 30, 86);
     y += 26 + 22 * 2;
 
     for (int t : kOutTypes) add(IDC_OUT, bs_out_type_name(t));
-    add(IDC_DRIVE, L"イベント"); add(IDC_DRIVE, L"タイマー"); add(IDC_DRIVE, L"タイマー＋スピン");
-    add(IDC_PRIO, L"MMCSS 通常"); add(IDC_PRIO, L"MMCSS Critical"); add(IDC_PRIO, L"TIME_CRITICAL");
-    add(IDC_TIMER, L"OS 既定"); add(IDC_TIMER, L"1 ms"); add(IDC_TIMER, L"0.5 ms");
-    add(IDC_PROC, L"通常"); add(IDC_PROC, L"高");
-    add(IDC_DSD, L"自動 (ネイティブ優先)"); add(IDC_DSD, L"ネイティブのみ"); add(IDC_DSD, L"DoP のみ");
+    add(IDC_DRIVE, TR(L"イベント")); add(IDC_DRIVE, TR(L"タイマー")); add(IDC_DRIVE, TR(L"タイマー＋スピン"));
+    add(IDC_PRIO, TR(L"MMCSS 通常")); add(IDC_PRIO, L"MMCSS Critical"); add(IDC_PRIO, L"TIME_CRITICAL");
+    add(IDC_TIMER, TR(L"OS 既定")); add(IDC_TIMER, L"1 ms"); add(IDC_TIMER, L"0.5 ms");
+    add(IDC_PROC, TR(L"通常")); add(IDC_PROC, TR(L"高"));
+    add(IDC_DSD, TR(L"自動 (ネイティブ優先)")); add(IDC_DSD, TR(L"ネイティブのみ")); add(IDC_DSD, TR(L"DoP のみ"));
     add(IDC_DOPMAX, L"DSD64"); add(IDC_DOPMAX, L"DSD128"); add(IDC_DOPMAX, L"DSD256"); add(IDC_DOPMAX, L"DSD512");
     SYSTEM_INFO si; GetSystemInfo(&si);
     int ncpu = (int)si.dwNumberOfProcessors; if (ncpu > 64) ncpu = 64;
     for (int id : { (int)IDC_CORE, (int)IDC_DCORE }) {
-        add(id, L"自動");
-        for (int i = 0; i < ncpu; i++) { wchar_t b[16]; swprintf(b, 16, L"コア %d", i); add(id, b); }
+        add(id, TR(L"自動"));
+        for (int i = 0; i < ncpu; i++) { wchar_t b[16]; swprintf(b, 16, TR(L"コア %d"), i); add(id, b); }
     }
-    add(IDC_TEMPLATE, L"（選ぶと置き換えます）");
-    add(IDC_TEMPLATE, L"標準 (10 Hz・イベント)");
-    add(IDC_TEMPLATE, L"まとめて渡す (1 Hz)");
-    add(IDC_TEMPLATE, L"細かく渡す (700 Hz)");
-    add(IDC_TEMPLATE, L"控えめ (5 Hz)");
+    add(IDC_TEMPLATE, TR(L"（選ぶと置き換えます）"));
+    add(IDC_TEMPLATE, TR(L"標準 (10 Hz・イベント)"));
+    add(IDC_TEMPLATE, TR(L"まとめて渡す (1 Hz)"));
+    add(IDC_TEMPLATE, TR(L"細かく渡す (700 Hz)"));
+    add(IDC_TEMPLATE, TR(L"控えめ (5 Hz)"));
     sel(IDC_TEMPLATE, 0);
     set_chk(IDC_MEMPLAY, g_d->work.memPlay);
     set_chk(IDC_DITHER, g_d->work.dither);
     set_chk(IDC_CUEGAP, g_d->work.cueGap);
     to_controls();
     show_presets();
-    set_status(L"下の欄を調整して「この設定で試す」で鳴らし、鳴ったら「第1〜第3に登録」で優先順位を選んで登録します。");
+    set_status(TR(L"下の欄を調整して「この設定で試す」で鳴らし、鳴ったら「第1〜第3に登録」で優先順位を選んで登録します。"));
 
     RECT rc = { 0, 0, g_d->S(640), g_d->S(y + 8) };
     AdjustWindowRectEx(&rc, (DWORD)GetWindowLongPtrW(g_d->hwnd, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(g_d->hwnd, GWL_EXSTYLE));
@@ -440,7 +443,7 @@ void app_show_settings(HWND owner) {
     d.edit = d.work.dev[st.preset >= 0 && st.preset < 3 ? st.preset : 0];
     d.dpi = app_window_dpi(owner);
     d.font = app_make_font(d.dpi, 9, false);
-    d.hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"OtonumaPlayerSettings", L"出力と音質の設定",
+    d.hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"OtonumaPlayerSettings", TR(L"出力と音質の設定"),
                              WS_POPUP | WS_CAPTION | WS_SYSMENU, 0, 0, 100, 100, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     build();
     SetTimer(d.hwnd, 1, 300, nullptr);

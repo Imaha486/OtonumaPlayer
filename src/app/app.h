@@ -10,6 +10,7 @@ struct AppState {
     bool autoNext = true;    // フォルダ内の次の曲を続けて再生
     bool topMost = false;
     bool detail = true;      // 詳細情報を表示
+    int lang = 0;            // 0 = 日本語, 1 = English
     int winX = CW_USEDEFAULT, winY = CW_USEDEFAULT, winW = 0, winH = 0;
 };
 

@@ -3,6 +3,7 @@
 // CUE の 1 トラックを「元ファイルの一部の区間」として開く。
 // トラックの区間は INDEX 01 から次のトラックの INDEX 01 まで。つまり次の曲のプリギャップ (INDEX 00〜01) は
 // 前の曲の末尾に含まれる。CD プレーヤーと同じ区切り方で、続けて再生すれば元の音が 1 サンプルも欠けずにつながる。
+#include "../common/lang.h"
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
@@ -121,7 +122,7 @@ std::wstring resolve_file(const std::wstring& cuePath, const std::wstring& name)
 
 bool parse(const std::wstring& cuePath, Sheet& sh, std::wstring& err) {
     std::wstring text;
-    if (!read_text(cuePath, text)) { err = L"CUE ファイルを読めません"; return false; }
+    if (!read_text(cuePath, text)) { err = TR(L"CUE ファイルを読めません"); return false; }
     int curFile = -1;
     CTrack* tr = nullptr;
     size_t pos = 0;
@@ -149,7 +150,7 @@ bool parse(const std::wstring& cuePath, Sheet& sh, std::wstring& err) {
         else if (!_wcsicmp(c, L"TITLE") && t.size() >= 2) { (tr ? tr->title : sh.title) = t[1]; }
         else if (!_wcsicmp(c, L"PERFORMER") && t.size() >= 2) { (tr ? tr->performer : sh.performer) = t[1]; }
     }
-    if (sh.tracks.empty() || sh.files.empty()) { err = L"CUE にトラックがありません"; return false; }
+    if (sh.tracks.empty() || sh.files.empty()) { err = TR(L"CUE にトラックがありません"); return false; }
     return true;
 }
 
@@ -272,7 +273,7 @@ bool op_cue_list(const std::wstring& cuePath, CueList& out, std::wstring& err) {
         it.title = t.title; it.performer = t.performer;
         out.items.push_back(it);
     }
-    if (out.items.empty()) { err = L"CUE にオーディオトラックがありません"; return false; }
+    if (out.items.empty()) { err = TR(L"CUE にオーディオトラックがありません"); return false; }
     return true;
 }
 
@@ -282,7 +283,7 @@ static std::unique_ptr<Decoder> open_cue_track(const std::wstring& cuePath, int 
     if (!parse(cuePath, sh, err)) return nullptr;
     int k = -1;
     for (size_t i = 0; i < sh.tracks.size(); i++) if (sh.tracks[i].number == number && sh.tracks[i].audio) { k = (int)i; break; }
-    if (k < 0 || sh.tracks[k].i1 < 0) { err = L"CUE にそのトラックがありません"; return nullptr; }
+    if (k < 0 || sh.tracks[k].i1 < 0) { err = TR(L"CUE にそのトラックがありません"); return nullptr; }
     const CTrack& t = sh.tracks[k];
     const CTrack* prev = k > 0 ? &sh.tracks[k - 1] : nullptr;
     const CTrack* next = k + 1 < (int)sh.tracks.size() ? &sh.tracks[k + 1] : nullptr;
@@ -291,13 +292,13 @@ static std::unique_ptr<Decoder> open_cue_track(const std::wstring& cuePath, int 
 
     std::wstring e2;
     auto src = op_open_source(f.path, toMemory, lockMem, memLimit, e2);
-    if (!src) { err = L"CUE が指すファイルを開けません: " + f.path; return nullptr; }
+    if (!src) { err = TR(L"CUE が指すファイルを開けません: ") + f.path; return nullptr; }
     if (inMem) *inMem = src->in_memory();
     std::unique_ptr<Decoder> inner;
     if (raw) inner.reset(new RawCdDecoder(src, !_wcsicmp(f.type.c_str(), L"MOTOROLA")));
     else inner = op_open_decoder(std::move(src), err);
     if (!inner) return nullptr;
-    if (inner->info().dsd) { err = L"DSD ファイルの CUE には対応していません"; return nullptr; }
+    if (inner->info().dsd) { err = TR(L"DSD ファイルの CUE には対応していません"); return nullptr; }
     const double rate = inner->info().rate;
     const uint64_t total = inner->info().total;
     auto to_unit = [&](int64_t time) -> uint64_t {

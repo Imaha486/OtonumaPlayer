@@ -1,5 +1,6 @@
 // be_ks.cpp - Kernel Streaming 出力 (パケット方式 / WaveRT 方式、自動判定)
 // KS の構造体・GUID は SDK ヘッダの差を避けるため自前で定義している。
+#include "../common/lang.h"
 #include "backend_util.h"
 #include "../engine/util.h"
 #include <setupapi.h>
@@ -225,7 +226,7 @@ public:
 
     bool attach(const std::wstring& id, void*, std::wstring& err) override {
         detach();
-        if (!ks_create_pin_fn()) { err = L"ksuser.dll の KsCreatePin が見つかりません"; return false; }
+        if (!ks_create_pin_fn()) { err = TR(L"ksuser.dll の KsCreatePin が見つかりません"); return false; }
         std::vector<KsDev> devs;
         ks_enum_raw(devs);
         const KsDev* sel = nullptr;
@@ -239,15 +240,15 @@ public:
                 if (!p.empty()) { sel = &d; break; }
             }
         }
-        if (!sel) { err = L"KS の出力デバイスが見つかりません"; return false; }
+        if (!sel) { err = TR(L"KS の出力デバイスが見つかりません"); return false; }
         filter_ = ks_open_filter(sel->path);
         if (filter_ == INVALID_HANDLE_VALUE) {
             filter_ = nullptr;
-            err = bs_hr_str(L"KS フィルタを開けません", (long)GetLastError());
+            err = bs_hr_str(TR(L"KS フィルタを開けません"), (long)GetLastError());
             return false;
         }
         ks_find_render_pins(filter_, pins_);
-        if (pins_.empty()) { err = L"このデバイスには PCM 再生用の KS ピンがありません"; detach(); return false; }
+        if (pins_.empty()) { err = TR(L"このデバイスには PCM 再生用の KS ピンがありません"); detach(); return false; }
         name_ = sel->name; path_ = sel->path; realtimeCat_ = sel->realtime;
         return true;
     }
@@ -268,7 +269,7 @@ public:
 
     bool open(const BsOpenRequest& rq, BsEngineIO* io, BsFormat& fmt, std::wstring& err) override {
         close();
-        if (!filter_) { err = L"KS フィルタが開かれていません"; return false; }
+        if (!filter_) { err = TR(L"KS フィルタが開かれていません"); return false; }
         double rate; bool dop;
         if (!bs_pcm_target(rq, rate, dop, err)) return false;
         io_ = io; s_ = *rq.s;
@@ -280,7 +281,7 @@ public:
         else if (type_ == BS_OUT_KS_RT) order = { M_RT };
         else order = realtimeCat_ ? std::vector<int>{ M_RT, M_PACKET } : std::vector<int>{ M_PACKET, M_RT };
 
-        std::wstring lastErr = L"対応する形式がありません";
+        std::wstring lastErr = TR(L"対応する形式がありません");
         for (int m : order) {
             for (auto& c : bs_pcm_candidates(dop)) {
                 for (auto& p : pins_) {
@@ -294,8 +295,8 @@ public:
                         DWORD e = create_pin(p.id, ifc, w);
                         if (e != ERROR_SUCCESS) {
                             lastErr = (e == ERROR_BUSY || e == ERROR_SHARING_VIOLATION || e == ERROR_ACCESS_DENIED)
-                                ? bs_hr_str(L"KS ピンを開けません (Windows の共有モードが使用中の可能性。既定のデバイスを別の出力先にしてください)", (long)e)
-                                : bs_hr_str(L"KS ピンを作れません", (long)e);
+                                ? bs_hr_str(TR(L"KS ピンを開けません (Windows の共有モードが使用中の可能性。既定のデバイスを別の出力先にしてください)"), (long)e)
+                                : bs_hr_str(TR(L"KS ピンを作れません"), (long)e);
                             continue;
                         }
                         bs_set_fmt(fmt, rate, rq.channels, c.container, c.valid, dop);
@@ -323,7 +324,7 @@ public:
         th_ = CreateThread(nullptr, 0, s_run, this, 0, nullptr);
         WaitForSingleObject(startedEv_, 3000);
         CloseHandle(startedEv_); startedEv_ = nullptr;
-        if (!startOk_) { err = L"KS ピンを RUN にできません"; stop(); return false; }
+        if (!startOk_) { err = TR(L"KS ピンを RUN にできません"); stop(); return false; }
         return true;
     }
 
@@ -410,10 +411,10 @@ private:
     bool finish_open() {
         wchar_t b[160];
         if (mode_ == M_PACKET)
-            swprintf(b, 160, L"KS パケット方式 / %d/%d bit / %u フレーム × %u 個", fmt_.validBits, fmt_.containerBits, chunk_, (unsigned)packets_.size());
+            swprintf(b, 160, TR(L"KS パケット方式 / %d/%d bit / %u フレーム × %u 個"), fmt_.validBits, fmt_.containerBits, chunk_, (unsigned)packets_.size());
         else
-            swprintf(b, 160, L"KS WaveRT 方式 / %d/%d bit / バッファ %u フレーム / %ls / %ls", fmt_.validBits, fmt_.containerBits, rtFrames_,
-                     rtNotify_ ? L"通知あり" : L"通知なし(タイマー)", rtPosReg_ ? L"位置レジスタ" : L"位置プロパティ");
+            swprintf(b, 160, TR(L"KS WaveRT 方式 / %d/%d bit / バッファ %u フレーム / %ls / %ls"), fmt_.validBits, fmt_.containerBits, rtFrames_,
+                     rtNotify_ ? TR(L"通知あり") : TR(L"通知なし(タイマー)"), rtPosReg_ ? TR(L"位置レジスタ") : TR(L"位置プロパティ"));
         info_ = b;
         return true;
     }
@@ -434,11 +435,11 @@ private:
             memset(&pk, 0, sizeof pk);
             pk.bytes = bytes;
             pk.mem = (uint8_t*)VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-            if (!pk.mem) { err = L"パケット用メモリを確保できません"; return false; }
+            if (!pk.mem) { err = TR(L"パケット用メモリを確保できません"); return false; }
             if (s_.memLock) VirtualLock(pk.mem, bytes);
             pk.ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         }
-        if (!ks_set_state(pin_, KSSTATE_ACQUIRE)) { err = L"KS ピンを ACQUIRE にできません"; return false; }
+        if (!ks_set_state(pin_, KSSTATE_ACQUIRE)) { err = TR(L"KS ピンを ACQUIRE にできません"); return false; }
         return true;
     }
 
@@ -479,7 +480,7 @@ private:
                 while (HasOverlappedIoCompleted(&packets_[next].ov) && done < n) {
                     DWORD r; GetOverlappedResult(pin_, &packets_[next].ov, &r, FALSE);
                     io_->pull(packets_[next].mem, chunk_);
-                    if (!submit(packets_[next])) io_->report_error(L"KS: パケットを送れません");
+                    if (!submit(packets_[next])) io_->report_error(TR(L"KS: パケットを送れません"));
                     next = (next + 1) % n; done++;
                 }
                 if (done == n) io_->device_underrun();   // 全部空になっていた
@@ -487,12 +488,12 @@ private:
                 HANDLE hs[2] = { stopEv_, packets_[next].ov.hEvent };
                 DWORD w = WaitForMultipleObjects(2, hs, FALSE, 2000);
                 if (w == WAIT_OBJECT_0) break;
-                if (w == WAIT_TIMEOUT) { io_->report_error(L"KS: パケットが完了しません"); continue; }
+                if (w == WAIT_TIMEOUT) { io_->report_error(TR(L"KS: パケットが完了しません")); continue; }
                 io_->wake_mark();
                 io_->out_thread_poll();
                 DWORD r; GetOverlappedResult(pin_, &packets_[next].ov, &r, FALSE);
                 io_->pull(packets_[next].mem, chunk_);
-                if (!submit(packets_[next])) io_->report_error(L"KS: パケットを送れません");
+                if (!submit(packets_[next])) io_->report_error(TR(L"KS: パケットを送れません"));
                 next = (next + 1) % n;
             }
         }
@@ -540,7 +541,7 @@ private:
             p.RequestedBufferSize = want * fb;
             if (ks_ioctl(pin_, kIOCTL_KS_PROPERTY, &p, sizeof p, &out, sizeof out, &r) == ERROR_SUCCESS && out.BufferAddress) ok = true;
         }
-        if (!ok) { err = L"WaveRT のバッファを確保できません (このピンは WaveRT 非対応)"; return false; }
+        if (!ok) { err = TR(L"WaveRT のバッファを確保できません (このピンは WaveRT 非対応)"); return false; }
         rtBuf_ = (uint8_t*)out.BufferAddress;
         rtBytes_ = out.ActualBufferSize - out.ActualBufferSize % fb;
         rtFrames_ = rtBytes_ / fb;
@@ -556,7 +557,7 @@ private:
             (hr.Width == 32 || hr.Width == 64)) {
             rtPosReg_ = hr.Register; rtPosWidth_ = hr.Width;
         }
-        if (!ks_set_state(pin_, KSSTATE_ACQUIRE)) { err = L"KS ピンを ACQUIRE にできません"; return false; }
+        if (!ks_set_state(pin_, KSSTATE_ACQUIRE)) { err = TR(L"KS ピンを ACQUIRE にできません"); return false; }
         return true;
     }
 
@@ -605,7 +606,7 @@ private:
             for (;;) {
                 DWORD w = WaitForMultipleObjects(2, hs, FALSE, 2000);
                 if (w == WAIT_OBJECT_0) break;
-                if (w == WAIT_TIMEOUT) { io_->report_error(L"KS WaveRT: 通知が来ません"); continue; }
+                if (w == WAIT_TIMEOUT) { io_->report_error(TR(L"KS WaveRT: 通知が来ません")); continue; }
                 io_->wake_mark();
                 io_->out_thread_poll();
                 uint32_t bp = 0;
@@ -687,7 +688,7 @@ BsBackend* bs_new_ks(int t) { return new KsBackend(t); }
 void bs_enum_ks(std::vector<BsDeviceInfo>& out) {
     std::vector<KsDev> devs;
     ks_enum_raw(devs);
-    out.push_back(BsDeviceInfo{ L"", L"（自動: 最初に見つかった KS 出力）" });
+    out.push_back(BsDeviceInfo{ L"", TR(L"（自動: 最初に見つかった KS 出力）") });
     for (auto& d : devs) {
         HANDLE f = ks_open_filter(d.path);
         if (f == INVALID_HANDLE_VALUE) continue;

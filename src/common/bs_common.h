@@ -3,12 +3,13 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "lang.h"
 #include <windows.h>
 #include <stdint.h>
 #include <string>
 
 #define OP_APP_NAME_W     L"OtonumaPlayer"
-#define OP_VERSION_STR_W  L"1.2.0"
+#define OP_VERSION_STR_W  L"1.3.0"
 
 // ---- 出力方式 ----
 enum BsOutType {
@@ -60,12 +61,12 @@ inline double bs_dop_max_rate(int dopMax) {
 inline const wchar_t* bs_out_type_name(int t) {
     switch (t) {
     case BS_OUT_ASIO: return L"ASIO";
-    case BS_OUT_WASAPI: return L"WASAPI 排他";
-    case BS_OUT_WASAPI_SHARED: return L"WASAPI 共有（ミキサー経由）";
-    case BS_OUT_KS_AUTO: return L"KS（自動選択）";
-    case BS_OUT_KS_PACKET: return L"KS パケット";
+    case BS_OUT_WASAPI: return TR(L"WASAPI 排他");
+    case BS_OUT_WASAPI_SHARED: return TR(L"WASAPI 共有（ミキサー経由）");
+    case BS_OUT_KS_AUTO: return TR(L"KS（自動選択）");
+    case BS_OUT_KS_PACKET: return TR(L"KS パケット");
     case BS_OUT_KS_RT: return L"KS WaveRT";
-    case BS_OUT_NULL: return L"出力なし（試験用）";
+    case BS_OUT_NULL: return TR(L"出力なし（試験用）");
     }
     return L"?";
 }

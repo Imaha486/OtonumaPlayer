@@ -28,7 +28,7 @@ jobs:
           $dir = "OtonumaPlayer-$ver-win"
           New-Item -ItemType Directory $dir | Out-Null
           Copy-Item build/Release/OtonumaPlayer.exe $dir
-          Copy-Item docs/manual.html, LICENSE, README.md, CHANGELOG.md $dir
+          Copy-Item docs/manual.html, docs/manual_en.html, LICENSE, README.md, README_en.md, CHANGELOG.md $dir
           Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
           "ZIP=$dir.zip" | Out-File -FilePath $env:GITHUB_ENV -Append
 

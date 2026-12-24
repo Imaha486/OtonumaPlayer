@@ -1,6 +1,7 @@
 // be_null.cpp - 試験用の出力 (音は出さずに定周期で消費する)
 // 環境変数 OTO_NULL_DUMP=ファイル名 で受け取ったデータをそのまま書き出す (ビット一致の確認用)
 // 環境変数 OTO_NULL_BITS=16/24/32 でコンテナ形式を変えられる
+#include "../common/lang.h"
 #include "backend_util.h"
 #include "../engine/util.h"
 #include <cstdio>
@@ -52,8 +53,8 @@ public:
     uint32_t chunk_frames() const override { return chunk_; }
     uint32_t latency_frames() const override { return chunk_; }
     double effective_hz() const override { return fmt_.deviceRate / (chunk_ ? chunk_ : 1); }
-    std::wstring device_name() const override { return L"null（試験用）"; }
-    std::wstring info() const override { return dump_ ? L"null 出力 (ファイルへ書き出し中)" : L"null 出力"; }
+    std::wstring device_name() const override { return TR(L"null（試験用）"); }
+    std::wstring info() const override { return dump_ ? TR(L"null 出力 (ファイルへ書き出し中)") : TR(L"null 出力"); }
 
 private:
     static DWORD WINAPI s_run(void* p) { ((NullBackend*)p)->run(); return 0; }

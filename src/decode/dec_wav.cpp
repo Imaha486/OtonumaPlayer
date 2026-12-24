@@ -1,4 +1,5 @@
 // dec_wav.cpp - WAV (PCM 8/16/24/32bit 整数・32/64bit 浮動小数、RF64 対応)
+#include "../common/lang.h"
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
@@ -15,7 +16,7 @@ public:
     explicit WavDecoder(std::unique_ptr<ByteSource>& src) : src_(std::move(src)) {}
     bool open(std::wstring& err) {
         uint8_t h[12];
-        if (src_->read(h, 12) != 12) { err = L"WAV として読めません"; return false; }
+        if (src_->read(h, 12) != 12) { err = TR(L"WAV として読めません"); return false; }
         bool rf64 = !memcmp(h, "RF64", 4);
         uint64_t ds64Data = 0; bool haveFmt = false;
         uint64_t pos = 12;
@@ -30,7 +31,7 @@ public:
             } else if (!memcmp(ch, "fmt ", 4)) {
                 uint8_t f[40] = {0};
                 size_t n = (size_t)std::min<uint64_t>(size, 40);
-                if (src_->read(f, n) != n || n < 16) { err = L"WAV の fmt チャンクが不正です"; return false; }
+                if (src_->read(f, n) != n || n < 16) { err = TR(L"WAV の fmt チャンクが不正です"); return false; }
                 uint16_t tag = rd16(f);
                 info_.channels = rd16(f + 2);
                 info_.rate = rd32(f + 4);
@@ -38,10 +39,10 @@ public:
                 info_.bits = rd16(f + 14);
                 if (tag == 0xFFFE && n >= 26) { tag = rd16(f + 24); if (rd16(f + 18)) valid_ = rd16(f + 18); }
                 if (tag == 3) info_.isFloat = true;
-                else if (tag != 1) { err = L"この WAV の圧縮形式には対応していません"; return false; }
+                else if (tag != 1) { err = TR(L"この WAV の圧縮形式には対応していません"); return false; }
                 haveFmt = true;
             } else if (!memcmp(ch, "data", 4)) {
-                if (!haveFmt) { err = L"WAV の fmt チャンクがありません"; return false; }
+                if (!haveFmt) { err = TR(L"WAV の fmt チャンクがありません"); return false; }
                 dataPos_ = pos;
                 uint64_t left = src_->size() - pos;
                 if (rf64 && size == 0xFFFFFFFFu && ds64Data) size = ds64Data;
@@ -51,11 +52,11 @@ public:
             }
             pos += size + (size & 1);
         }
-        if (!dataPos_) { err = L"WAV の data チャンクがありません"; return false; }
+        if (!dataPos_) { err = TR(L"WAV の data チャンクがありません"); return false; }
         bytes_ = info_.bits / 8;
         if (info_.channels < 1 || info_.rate <= 0 || bytes_ < 1 || bytes_ > 8 || blockAlign_ != info_.channels * bytes_ ||
             (info_.isFloat && bytes_ != 4 && bytes_ != 8) || (!info_.isFloat && bytes_ > 4)) {
-            err = L"この WAV の形式には対応していません"; return false;
+            err = TR(L"この WAV の形式には対応していません"); return false;
         }
         if (valid_ > 0 && valid_ < info_.bits && !info_.isFloat) info_.bits = valid_;
         info_.total = dataSize_ / (uint64_t)blockAlign_;

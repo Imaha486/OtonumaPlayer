@@ -1,4 +1,5 @@
 // dec_dsd.cpp - DSF / DFF (DSDIFF、非圧縮のみ)
+#include "../common/lang.h"
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
@@ -20,7 +21,7 @@ public:
     explicit DsfDecoder(std::unique_ptr<ByteSource>& src) : src_(std::move(src)) {}
     bool open(std::wstring& err) {
         uint8_t h[28 + 52 + 12];
-        if (src_->read(h, sizeof h) != sizeof h || memcmp(h, "DSD ", 4) || memcmp(h + 28, "fmt ", 4)) { err = L"DSF として読めません"; return false; }
+        if (src_->read(h, sizeof h) != sizeof h || memcmp(h, "DSD ", 4) || memcmp(h + 28, "fmt ", 4)) { err = TR(L"DSF として読めません"); return false; }
         uint64_t fmtSize = le64(h + 32);
         const uint8_t* f = h + 28 + 12;
         uint32_t formatId = le32(f + 4);
@@ -29,12 +30,12 @@ public:
         uint32_t bps = le32(f + 20);
         uint64_t samples = le64(f + 24);
         block_ = le32(f + 32);
-        if (formatId != 0) { err = L"圧縮された DSF には対応していません"; return false; }
-        if (info_.channels < 1 || info_.channels > 8 || info_.rate < 1e6 || block_ == 0 || block_ > (1u << 20) || (bps != 1 && bps != 8)) { err = L"DSF のヘッダが不正です"; return false; }
+        if (formatId != 0) { err = TR(L"圧縮された DSF には対応していません"); return false; }
+        if (info_.channels < 1 || info_.channels > 8 || info_.rate < 1e6 || block_ == 0 || block_ > (1u << 20) || (bps != 1 && bps != 8)) { err = TR(L"DSF のヘッダが不正です"); return false; }
         lsbFirst_ = bps == 1;
         uint64_t pos = 28 + fmtSize;
         uint8_t d[12];
-        if (!src_->seek(pos) || src_->read(d, 12) != 12 || memcmp(d, "data", 4)) { err = L"DSF の data チャンクがありません"; return false; }
+        if (!src_->seek(pos) || src_->read(d, 12) != 12 || memcmp(d, "data", 4)) { err = TR(L"DSF の data チャンクがありません"); return false; }
         dataPos_ = pos + 12;
         uint64_t dataBytes = le64(d + 4) >= 12 ? le64(d + 4) - 12 : 0;
         uint64_t left = src_->size() - dataPos_;
@@ -98,7 +99,7 @@ public:
     explicit DffDecoder(std::unique_ptr<ByteSource>& src) : src_(std::move(src)) {}
     bool open(std::wstring& err) {
         uint8_t h[16];
-        if (src_->read(h, 16) != 16 || memcmp(h, "FRM8", 4) || memcmp(h + 12, "DSD ", 4)) { err = L"DFF として読めません"; return false; }
+        if (src_->read(h, 16) != 16 || memcmp(h, "FRM8", 4) || memcmp(h + 12, "DSD ", 4)) { err = TR(L"DFF として読めません"); return false; }
         uint64_t pos = 16, end = src_->size();
         bool haveProp = false;
         while (pos + 12 <= end) {
@@ -118,7 +119,7 @@ public:
                         src_->read(v, (size_t)std::min<uint64_t>(ss, 8));
                         if (!memcmp(s, "FS  ", 4)) info_.rate = (double)be32(v);
                         else if (!memcmp(s, "CHNL", 4)) info_.channels = be16(v);
-                        else if (!memcmp(s, "CMPR", 4)) { if (memcmp(v, "DSD ", 4)) { err = L"DST 圧縮の DFF には対応していません"; return false; } }
+                        else if (!memcmp(s, "CMPR", 4)) { if (memcmp(v, "DSD ", 4)) { err = TR(L"DST 圧縮の DFF には対応していません"); return false; } }
                         p += 12 + ss + (ss & 1);
                     }
                     haveProp = true;
@@ -129,11 +130,11 @@ public:
                 dataSize_ = size;
                 break;
             } else if (!memcmp(c, "DST ", 4)) {
-                err = L"DST 圧縮の DFF には対応していません"; return false;
+                err = TR(L"DST 圧縮の DFF には対応していません"); return false;
             }
             pos += size + (size & 1);
         }
-        if (!haveProp || !dataPos_ || info_.channels < 1 || info_.channels > 8 || info_.rate < 1e6) { err = L"DFF のヘッダが不正です"; return false; }
+        if (!haveProp || !dataPos_ || info_.channels < 1 || info_.channels > 8 || info_.rate < 1e6) { err = TR(L"DFF のヘッダが不正です"); return false; }
         info_.total = dataSize_ / (uint64_t)info_.channels;
         info_.dsd = true; info_.bits = 1; info_.codec = L"DFF";
         src_->seek(dataPos_);

@@ -1,5 +1,6 @@
 // be_asio.cpp - ASIO 出力 (DAC の ASIO ドライバをホストとして開いて流す)
 // ASIO のコールバックはユーザー引数を持たないため、出力先はプロセスに 1 つだけ。
+#include "../common/lang.h"
 #include "backend_util.h"
 #include "../common/asio_abi.h"
 #include "../engine/util.h"
@@ -38,16 +39,16 @@ public:
             std::vector<BsDeviceInfo> v; bs_enum_asio(v);
             for (auto& d : v) if (!d.id.empty()) { name = d.id; break; }
         }
-        if (name.empty()) { err = L"ASIO ドライバが見つかりません"; return false; }
+        if (name.empty()) { err = TR(L"ASIO ドライバが見つかりません"); return false; }
         CLSID clsid;
-        if (!read_driver_clsid(name, clsid)) { err = L"ASIO ドライバの登録が読めません: " + name; return false; }
+        if (!read_driver_clsid(name, clsid)) { err = TR(L"ASIO ドライバの登録が読めません: ") + name; return false; }
         AsioRelay* expected = nullptr;
-        if (!g_relay.compare_exchange_strong(expected, this)) { err = L"ASIO 出力はプロセスに 1 つだけです"; return false; }
+        if (!g_relay.compare_exchange_strong(expected, this)) { err = TR(L"ASIO 出力はプロセスに 1 つだけです"); return false; }
         HRESULT hr = CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, clsid, (void**)&drv_);
-        if (FAILED(hr) || !drv_) { g_relay = nullptr; drv_ = nullptr; err = bs_hr_str(L"ASIO ドライバを読み込めません", hr); return false; }
+        if (FAILED(hr) || !drv_) { g_relay = nullptr; drv_ = nullptr; err = bs_hr_str(TR(L"ASIO ドライバを読み込めません"), hr); return false; }
         if (!drv_->init(sysHandle ? sysHandle : GetDesktopWindow())) {
             char m[128] = {0}; drv_->getErrorMessage(m);
-            err = L"ASIO ドライバの初期化に失敗: " + std::wstring(m, m + strlen(m));
+            err = TR(L"ASIO ドライバの初期化に失敗: ") + std::wstring(m, m + strlen(m));
             drv_->Release(); drv_ = nullptr; g_relay = nullptr;
             return false;
         }
@@ -87,22 +88,22 @@ public:
 
     bool open(const BsOpenRequest& rq, BsEngineIO* io, BsFormat& fmt, std::wstring& err) override {
         close();
-        if (!drv_) { err = L"ASIO ドライバが読み込まれていません"; return false; }
+        if (!drv_) { err = TR(L"ASIO ドライバが読み込まれていません"); return false; }
         io_ = io; s_ = *rq.s;
         int first = s_.asioFirstCh;
         if (first + rq.channels > outCh_) first = 0;
-        if (rq.channels > outCh_) { err = L"出力チャンネルが足りません"; return false; }
+        if (rq.channels > outCh_) { err = TR(L"出力チャンネルが足りません"); return false; }
 
         kind_ = BS_KIND_PCM;
         double vendorRate = rq.hostRate;
         if (rq.dsd) {
             bool native = nativeDsd_ && rq.dsdMode != BS_DSD_DOP;
-            if (rq.dsdMode == BS_DSD_NATIVE && !nativeDsd_) { err = L"このドライバはネイティブ DSD に対応していません"; return false; }
+            if (rq.dsdMode == BS_DSD_NATIVE && !nativeDsd_) { err = TR(L"このドライバはネイティブ DSD に対応していません"); return false; }
             if (native && set_io(kASIODSDFormat) && drv_->setSampleRate(rq.hostRate) == ASE_OK) {
                 kind_ = BS_KIND_DSD_NATIVE;
             } else {
-                if (rq.dsdMode == BS_DSD_NATIVE) { err = L"ネイティブ DSD でこのレートに設定できません"; return false; }
-                if (rq.hostRate > bs_dop_max_rate(s_.dopMax) + 1.0) { err = L"DoP で送れる上限を超えた DSD レートです"; return false; }
+                if (rq.dsdMode == BS_DSD_NATIVE) { err = TR(L"ネイティブ DSD でこのレートに設定できません"); return false; }
+                if (rq.hostRate > bs_dop_max_rate(s_.dopMax) + 1.0) { err = TR(L"DoP で送れる上限を超えた DSD レートです"); return false; }
                 set_io(kASIOPCMFormat);
                 kind_ = BS_KIND_DOP;
                 vendorRate = rq.hostRate / 16.0;
@@ -112,7 +113,7 @@ public:
         }
         if (kind_ != BS_KIND_DSD_NATIVE) {
             ASIOSampleRate cur = 0; drv_->getSampleRate(&cur);
-            if (cur != vendorRate && drv_->setSampleRate(vendorRate) != ASE_OK) { err = L"ASIO ドライバがこのレートに設定できません"; return false; }
+            if (cur != vendorRate && drv_->setSampleRate(vendorRate) != ASE_OK) { err = TR(L"ASIO ドライバがこのレートに設定できません"); return false; }
         }
         curRate_ = rq.hostRate;
 
@@ -125,7 +126,7 @@ public:
 
         // 出力チャンネルの型
         ASIOChannelInfo ci = {}; ci.channel = first; ci.isInput = ASIOFalse;
-        if (drv_->getChannelInfo(&ci) != ASE_OK) { err = L"チャンネル情報を取得できません"; return false; }
+        if (drv_->getChannelInfo(&ci) != ASE_OK) { err = TR(L"チャンネル情報を取得できません"); return false; }
         type_ = ci.type;
         int container = 32, valid = 32;
         switch (type_) {
@@ -135,20 +136,20 @@ public:
         case ASIOSTInt16LSB: container = 16; valid = 16; break;
         case ASIOSTFloat32LSB: container = 32; valid = 24; break;   // 24bit までは float で正確に表せる
         case ASIOSTDSDInt8MSB1: container = 8; valid = 8; break;
-        default: err = L"このドライバのサンプル形式には対応していません"; return false;
+        default: err = TR(L"このドライバのサンプル形式には対応していません"); return false;
         }
-        if (kind_ == BS_KIND_DSD_NATIVE && type_ != ASIOSTDSDInt8MSB1) { err = L"DSD の形式が想定外です"; return false; }
+        if (kind_ == BS_KIND_DSD_NATIVE && type_ != ASIOSTDSDInt8MSB1) { err = TR(L"DSD の形式が想定外です"); return false; }
         if (kind_ == BS_KIND_DOP) {
-            if (valid < 24) { err = L"DoP には 24bit 以上が必要です"; return false; }
+            if (valid < 24) { err = TR(L"DoP には 24bit 以上が必要です"); return false; }
             if (container == 32) valid = 24;
         }
-        if (kind_ == BS_KIND_PCM && type_ == ASIOSTDSDInt8MSB1) { err = L"PCM なのに DSD の形式になっています"; return false; }
+        if (kind_ == BS_KIND_PCM && type_ == ASIOSTDSDInt8MSB1) { err = TR(L"PCM なのに DSD の形式になっています"); return false; }
 
         ASIOBufferInfo bi[2] = {};
         for (int c = 0; c < rq.channels; c++) { bi[c].isInput = ASIOFalse; bi[c].channelNum = first + c; }
         static ASIOCallbacks cbs = { s_bufferSwitch, s_rateChanged, s_message, s_bufferSwitchTI };
         ASIOError e = drv_->createBuffers(bi, rq.channels, bs, &cbs);
-        if (e != ASE_OK) { err = L"ASIO バッファを作れません"; return false; }
+        if (e != ASE_OK) { err = TR(L"ASIO バッファを作れません"); return false; }
         created_ = true;
         for (int c = 0; c < rq.channels; c++) { bufs_[c][0] = bi[c].buffers[0]; bufs_[c][1] = bi[c].buffers[1]; }
         nch_ = rq.channels;
@@ -166,7 +167,7 @@ public:
         latency_ = kind_ == BS_KIND_DSD_NATIVE ? (uint32_t)(ol / 8) : (uint32_t)ol;
         if (latency_ < chunk_) latency_ = chunk_;
         wchar_t b[160];
-        swprintf(b, 160, L"ASIO / %ls / バッファ %ld / 型 %ld%ls", kind_ == BS_KIND_DSD_NATIVE ? L"ネイティブ DSD" : (kind_ == BS_KIND_DOP ? L"DoP" : L"PCM"),
+        swprintf(b, 160, TR(L"ASIO / %ls / バッファ %ld / 型 %ld%ls"), kind_ == BS_KIND_DSD_NATIVE ? TR(L"ネイティブ DSD") : (kind_ == BS_KIND_DOP ? L"DoP" : L"PCM"),
                  bs, (long)type_, type_ == ASIOSTFloat32LSB ? L" (float)" : L"");
         info_ = b;
         return true;
@@ -176,7 +177,7 @@ public:
         if (!created_) return false;
         if (running_) return true;
         running_ = true;
-        if (drv_->start() != ASE_OK) { running_ = false; err = L"ASIO ドライバを開始できません"; return false; }
+        if (drv_->start() != ASE_OK) { running_ = false; err = TR(L"ASIO ドライバを開始できません"); return false; }
         return true;
     }
     void stop() override {

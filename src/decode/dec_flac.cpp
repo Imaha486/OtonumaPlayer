@@ -1,4 +1,5 @@
 // dec_flac.cpp - FLAC (dr_flac を使用。パブリックドメイン / MIT-0)
+#include "../common/lang.h"
 #include "decoder.h"
 #include <vector>
 #include <cstring>
@@ -37,14 +38,14 @@ public:
     ~FlacDecoder() override { if (f_) drflac_close(f_); }
     bool open(std::wstring& err) {
         f_ = drflac_open_with_metadata(s_read, s_seek, s_tell, s_meta, this, nullptr);
-        if (!f_) { err = L"FLAC として読めません"; return false; }
+        if (!f_) { err = TR(L"FLAC として読めません"); return false; }
         info_.dsd = false;
         info_.rate = (double)f_->sampleRate;
         info_.channels = (int)f_->channels;
         info_.bits = (int)f_->bitsPerSample;
         info_.total = f_->totalPCMFrameCount;
         info_.codec = L"FLAC";
-        if (info_.channels < 1 || info_.rate <= 0) { err = L"FLAC のヘッダが不正です"; return false; }
+        if (info_.channels < 1 || info_.rate <= 0) { err = TR(L"FLAC のヘッダが不正です"); return false; }
         return true;
     }
     const SrcInfo& info() const override { return info_; }

@@ -29,7 +29,7 @@
 <body>
 <main>
 <h1>OtonumaPlayer マニュアル</h1>
-<p class="lead">バージョン 1.2.0 ／ FLAC・DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー</p>
+<p class="lead">バージョン 1.3.0 ／ FLAC・DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー</p>
 
 <nav>
 <ul>
@@ -58,11 +58,12 @@
   <li>音量 100% のときは、ファイルのデータを 1 ビットも変えずに DAC へ渡します (リサンプルなし)</li>
   <li>Bluetooth ヘッドセットなど、そうした渡し方ができない機器では、Windows のミキサー経由 (WASAPI 共有) でふつうのプレーヤーとして鳴らせます</li>
   <li>インストール不要。EXE 1 つで動き、設定は同じフォルダの <code>OtonumaPlayer.ini</code> に保存します</li>
+  <li>画面は日本語と English を切り替えられます (<b>設定 → 言語 / Language</b>)。英語版のマニュアルは <code>manual_en.html</code> です</li>
 </ul>
 
 <h2 id="start">はじめかた</h2>
 <ol>
-  <li>zip を好きなフォルダに展開して <code>OtonumaPlayer.exe</code> を起動します。</li>
+  <li>zip を好きなフォルダに展開して <code>OtonumaPlayer.exe</code> を起動します。初回だけ、表示する言語 (日本語 / English) を聞かれます。</li>
   <li>そのままでも鳴ります。最初は、第1のデバイスプリセットが「WASAPI 排他」、第2が「WASAPI 共有」で、どちらも Windows の既定のデバイスです。USB-DAC なら排他で、排他で開けない機器 (Bluetooth ヘッドセットなど) なら自動で共有に切り替わります。</li>
   <li>DAC や方式を選びたいときは <b>設定 → 出力と音質の設定</b> (<kbd>O</kbd> キー) を開き、曲を鳴らしながら調整して「この設定で試す」→ 鳴ったら「第1に登録」を押します (<a href="#priority">デバイスプリセット</a>)。</li>
   <li><b>設定 → FLAC / WAV / DSF / DFF を関連付ける</b> を実行します。以後は音楽ファイルのダブルクリックで再生が始まります。</li>

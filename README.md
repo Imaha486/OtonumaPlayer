@@ -1,5 +1,7 @@
 # OtonumaPlayer
 
+日本語 | [English](README_en.md)
+
 **FLAC / DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー** (Windows 10 / 11、x64)。
 
 ![OtonumaPlayer の画面。左が再生中のウインドウ、右が「出力と音質の設定」](docs/screenshot.png)
@@ -7,8 +9,6 @@
 ダウンロードは [Releases](https://github.com/Imaha486/OtonumaPlayer/releases) から。
 
 見た目は Media Player Classic のような Win32 そのままの小さなウインドウです。ライブラリ管理もアルバム画像もありません。その代わり、USB-DAC への渡し方は [OtonumaASIO](https://github.com/Imaha486/OtonumaASIO) と同じ出力部で細かく調整できます。
-
-A minimal Win32 audio player for FLAC and DSD: double-click a file and it plays, bit-perfect, through WASAPI exclusive, Kernel Streaming or ASIO, with detailed control over how data is handed to the DAC.
 
 ## 特徴
 
@@ -21,6 +21,7 @@ A minimal Win32 audio player for FLAC and DSD: double-click a file and it plays,
 - フォルダや複数ファイルを開くとトラックリストを表示 (ダブルクリックで選曲)
 - ギャップレス再生 (次の曲を先に開いておき、同じレートなら 1 サンプルの隙間もなくつなぐ)
 - CUE シート対応 (BIN+CUE、WAV/FLAC+CUE。プリギャップを再現)
+- 画面は日本語と English を切り替え可能 (初回起動時に選択、あとから「設定 → 言語 / Language」で変更)
 - インストール不要・単体 EXE。設定は EXE と同じフォルダの `OtonumaPlayer.ini`
 
 ## 操作
@@ -36,7 +37,7 @@ A minimal Win32 audio player for FLAC and DSD: double-click a file and it plays,
 | リストの曲を再生 | 行をダブルクリック、Enter |
 | 出力と音質の設定 | O |
 
-詳しい使い方と各設定の意味は [docs/manual.html](docs/manual.html) にあります。
+詳しい使い方と各設定の意味は [docs/manual.html](docs/manual.html) にあります (English: [docs/manual_en.html](docs/manual_en.html))。
 
 ## ビルド
 

@@ -7,6 +7,7 @@
 //
 // 音量が 100% のとき、PCM はファイルのデータをそのまま (ビットパーフェクトで) 渡す。
 // DSD は常にそのまま渡す (音量は変えられない)。
+#include "../common/lang.h"
 #include "player.h"
 #include <algorithm>
 #include <cmath>
@@ -240,14 +241,14 @@ void Player::m_apply_timer_res(int mode) {
 bool Player::m_attach(const BsSettings& s, std::wstring& err) {
     m_detach();
     backend_.reset(bs_create_backend(s.outType));
-    if (!backend_) { err = L"出力方式を作れません"; return false; }
+    if (!backend_) { err = TR(L"出力方式を作れません"); return false; }
     if (backend_->attach(settings_device(s), owner_, err)) { m_cache_backend(); return true; }
     bool isKs = s.outType == BS_OUT_KS_AUTO || s.outType == BS_OUT_KS_PACKET || s.outType == BS_OUT_KS_RT;
     if (isKs && s.ksFallback) {
         std::wstring e2;
         backend_.reset(bs_new_wasapi());
         if (backend_->attach(s.devWasapi, owner_, e2)) {
-            set_error(L"KS のデバイスを開けないため WASAPI 排他に切り替えました: " + err);
+            set_error(TR(L"KS のデバイスを開けないため WASAPI 排他に切り替えました: ") + err);
             err.clear();
             m_cache_backend();
             return true;
@@ -290,7 +291,7 @@ bool Player::m_open_with(const BsSettings& s, std::wstring& err) {
         backend_->detach();
         backend_.reset(bs_new_wasapi());
         if (backend_->attach(s.devWasapi, owner_, e2) && backend_->open(rq, this, fmt_, e2)) {
-            set_error(L"KS で開けないため WASAPI 排他に切り替えました: " + ksErr);
+            set_error(TR(L"KS で開けないため WASAPI 排他に切り替えました: ") + ksErr);
             err.clear();
             return true;
         }
@@ -317,7 +318,7 @@ bool Player::m_open_backend(std::wstring& err) {
         if (m_open_with(s, e)) { attachedCand_ = i; cShared_ = backend_->type() == BS_OUT_WASAPI_SHARED ? 1 : 0; return true; }
         m_detach();
         if (tried++) errs += L"\n";
-        wchar_t b[24]; swprintf(b, 24, L"第%d ", i + 1);
+        wchar_t b[24]; swprintf(b, 24, TR(L"第%d "), i + 1);
         if (i == 3) errs += e;
         else errs += std::wstring(b) + (cfg.dev[i].name.empty() ? std::wstring(bs_out_type_name(s.outType)) : cfg.dev[i].name) + L": " + e;
     }
@@ -329,7 +330,7 @@ bool Player::m_open_backend(std::wstring& err) {
 // posUnit: 曲内の開始位置 (PCM フレーム / DSD バイト)
 bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
     if (streamOpen_) m_stop_stream();
-    if (!dec_) { err = L"ファイルが開かれていません"; return false; }
+    if (!dec_) { err = TR(L"ファイルが開かれていません"); return false; }
     PlayerConfig cfg;
     AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
 
@@ -350,7 +351,7 @@ bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
     sampleBytes_ = (uint32_t)(fmt_.containerBits / 8);
     uint32_t upf = fmt_.kind == BS_KIND_DOP ? 2 : 1;
     if (frameBytes_ == 0 || frameBytes_ > sizeof silenceFrame_ || fmt_.channels != 2 || fmt_.deviceRate <= 0) {
-        err = L"出力の形式が不正です"; backend_->close(); m_cache_backend(); return false;
+        err = TR(L"出力の形式が不正です"); backend_->close(); m_cache_backend(); return false;
     }
     dopMarkerByte_ = fmt_.kind == BS_KIND_DOP ? (int)sampleBytes_ - 1 : -1;
     memset(silenceFrame_, 0, sizeof silenceFrame_);
@@ -367,7 +368,7 @@ bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
     uint64_t cap = std::max<uint64_t>(std::max<uint64_t>(pre, (uint64_t)chunk * 3), 4096) + chunk + 64;
     bool locked = false;
     if (!ring_.alloc(cap, frameBytes_, applied_.memLock != 0, &locked)) {
-        err = L"バッファ用のメモリを確保できません"; backend_->close(); m_cache_backend(); return false;
+        err = TR(L"バッファ用のメモリを確保できません"); backend_->close(); m_cache_backend(); return false;
     }
 
     // 曲の位置合わせ
@@ -408,7 +409,7 @@ bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
         backend_->close();
         streamOpen_ = false;
         m_cache_backend();
-        err = L"出力を開始できません: " + e;
+        err = TR(L"出力を開始できません: ") + e;
         return false;
     }
     outStarted_ = true;
@@ -731,7 +732,7 @@ void Player::vendor_panel(int preset) {
     run_async([this, preset] {
         std::wstring err;
         const int want = clampv(preset, 0, 3);
-        if (state_ == OPS_PLAYING && attachedCand_ != want) { set_error(L"ほかのデバイスプリセットで再生中です。停止してから開いてください"); return; }
+        if (state_ == OPS_PLAYING && attachedCand_ != want) { set_error(TR(L"ほかのデバイスプリセットで再生中です。停止してから開いてください")); return; }
         if (!backend_ || attachedCand_ != want) {
             BsSettings s0;
             AcquireSRWLockShared(&cfgLock_); s0 = cfg_dev(cfg_, want).s; ReleaseSRWLockShared(&cfgLock_);
@@ -791,12 +792,12 @@ void Player::get_status(PlayerStatus& st) {
     if (sg.info.dsd) st.bitPerfect = true;
     else {
         double g = gain_.load();
-        if (cShared_.load() && st.state == OPS_PLAYING) st.bitNote = sg.info.converted ? L"共有モード・DSD を PCM に変換" : L"共有モード (Windows のミキサー経由)";
-        else if (sg.info.converted) st.bitNote = L"DSD を PCM に変換";
-        else if (g != 1.0) st.bitNote = L"音量を下げている";
-        else if (sg.reduced) st.bitNote = L"ビット深度を落としている";
-        else if (sg.info.isFloat) st.bitNote = L"浮動小数を整数に変換";
-        else if (sg.info.channels > 2) st.bitNote = L"先頭 2ch のみ出力";
+        if (cShared_.load() && st.state == OPS_PLAYING) st.bitNote = sg.info.converted ? TR(L"共有モード・DSD を PCM に変換") : TR(L"共有モード (Windows のミキサー経由)");
+        else if (sg.info.converted) st.bitNote = TR(L"DSD を PCM に変換");
+        else if (g != 1.0) st.bitNote = TR(L"音量を下げている");
+        else if (sg.reduced) st.bitNote = TR(L"ビット深度を落としている");
+        else if (sg.info.isFloat) st.bitNote = TR(L"浮動小数を整数に変換");
+        else if (sg.info.channels > 2) st.bitNote = TR(L"先頭 2ch のみ出力");
         st.bitPerfect = st.bitNote.empty();
     }
 

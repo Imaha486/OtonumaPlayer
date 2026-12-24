@@ -95,6 +95,7 @@
     <ClCompile Include="..\src\decode\dec_cue.cpp" />
     <ClCompile Include="..\src\decode\dec_dsd2pcm.cpp" />
     <ClCompile Include="..\src\engine\util.cpp" />
+    <ClCompile Include="..\src\common\lang.cpp" />
     <ClCompile Include="..\src\backend\backend_common.cpp" />
     <ClCompile Include="..\src\backend\be_null.cpp" />
     <ClCompile Include="..\src\backend\be_wasapi.cpp" />
@@ -111,6 +112,7 @@
     <ClInclude Include="..\src\backend\backend.h" />
     <ClInclude Include="..\src\backend\backend_util.h" />
     <ClInclude Include="..\src\common\bs_common.h" />
+    <ClInclude Include="..\src\common\lang.h" />
     <ClInclude Include="..\src\common\asio_abi.h" />
   </ItemGroup>
   <ItemGroup>

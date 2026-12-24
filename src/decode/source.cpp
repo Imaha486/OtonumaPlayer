@@ -1,4 +1,5 @@
 // source.cpp - ファイルの読み口と、形式の判定
+#include "../common/lang.h"
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
@@ -88,7 +89,7 @@ std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemo
                                            uint64_t memLimit, std::wstring& err) {
     HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                            FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-    if (h == INVALID_HANDLE_VALUE) { err = L"ファイルを開けません"; return nullptr; }
+    if (h == INVALID_HANDLE_VALUE) { err = TR(L"ファイルを開けません"); return nullptr; }
     LARGE_INTEGER sz; sz.QuadPart = 0;
     GetFileSizeEx(h, &sz);
     uint64_t size = (uint64_t)sz.QuadPart;
@@ -148,7 +149,7 @@ std::unique_ptr<Decoder> op_open_decoder(std::unique_ptr<ByteSource> src, std::w
     else if (n >= 12 && !memcmp(head, "FRM8", 4)) d = op_new_dff(src, err);
     else if (n >= 12 && (!memcmp(head, "RIFF", 4) || !memcmp(head, "RF64", 4)) && !memcmp(head + 8, "WAVE", 4)) d = op_new_wav(src, err);
     else if (n >= 4 && (!memcmp(head, "fLaC", 4) || !memcmp(head, "ID3", 3) || !memcmp(head, "OggS", 4))) d = op_new_flac(src, err);
-    else err = L"対応していない形式です (FLAC / WAV / DSF / DFF に対応)";
+    else err = TR(L"対応していない形式です (FLAC / WAV / DSF / DFF に対応)");
     return std::unique_ptr<Decoder>(d);
 }
 
