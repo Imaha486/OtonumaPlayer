@@ -55,7 +55,8 @@ struct Layout { RECT info, panel, seek, btn[BTN_COUNT], mute, vol, status; } g_l
 
 // トラックリスト (複数の曲を開いたとき)。デコードスレッドからも次の曲を引くのでロックで守る。
 SRWLOCK g_plLock = SRWLOCK_INIT;
-std::vector<std::wstring> g_pl;
+std::vector<std::wstring> g_pl;       // 再生するパス (CUE のトラックは「CUE のパス*番号」)
+std::vector<std::wstring> g_plName;   // リストに出す名前
 int g_plSel = -1, g_plScroll = 0, g_plHover = -1;
 RECT g_listRect = { 0, 0, 0, 0 };
 int g_rowH = 18;
@@ -66,6 +67,18 @@ int S(int v) { return MulDiv(v, (int)g_dpi, 96); }
 // ---------- 小物 ----------
 std::wstring file_name(const std::wstring& p) { size_t i = p.find_last_of(L"\\/"); return i == std::wstring::npos ? p : p.substr(i + 1); }
 std::wstring dir_name(const std::wstring& p) { size_t i = p.find_last_of(L"\\/"); return i == std::wstring::npos ? std::wstring() : p.substr(0, i); }
+
+// 画面に出す名前。CUE のトラック (「CUE のパス*番号」) は「CUE のファイル名 Track 番号」にする。
+std::wstring shown_name(const std::wstring& path) {
+    std::wstring cue; int tr = 0;
+    if (!op_is_cue_vpath(path, &cue, &tr)) return file_name(path);
+    wchar_t b[32]; swprintf(b, 32, L" Track %02d", tr);
+    return file_name(cue) + b;
+}
+std::wstring real_file(const std::wstring& path) {
+    std::wstring cue;
+    return op_is_cue_vpath(path, &cue) ? cue : path;
+}
 
 std::wstring fmt_time(double sec) {
     if (sec < 0) sec = 0;
@@ -138,8 +151,31 @@ std::wstring full_path(const std::wstring& p) {
 
 bool natural_less(const std::wstring& a, const std::wstring& b) { return StrCmpLogicalW(a.c_str(), b.c_str()) < 0; }
 
-// フォルダの中の対応ファイルを集める (ファイルを名前順に、そのあとサブフォルダを名前順に)
-void collect_folder(const std::wstring& dir, std::vector<std::wstring>& out, int depth = 0) {
+struct PlItem { std::wstring path, name; };
+
+bool has_ext(const std::wstring& p, const wchar_t* ext) {
+    size_t d = p.find_last_of(L'.');
+    return d != std::wstring::npos && _wcsicmp(p.c_str() + d, ext) == 0;
+}
+std::wstring lower(std::wstring s) { if (!s.empty()) CharLowerBuffW(&s[0], (DWORD)s.size()); return s; }
+
+// CUE を開いて、オーディオトラックを 1 曲ずつ並べる。refs には CUE が指すファイル (BIN など) を足す。
+bool add_cue(const std::wstring& cue, std::vector<PlItem>& out, std::vector<std::wstring>* refs, std::wstring* err = nullptr) {
+    CueList cl; std::wstring e;
+    if (!op_cue_list(cue, cl, e)) { if (err) *err = e; return false; }
+    for (auto& it : cl.items) {
+        wchar_t b[32]; swprintf(b, 32, L"Track %02d", it.number);
+        std::wstring name = it.title.empty() ? std::wstring(b) : it.title;
+        if (!it.performer.empty() && it.performer != cl.performer) name += L" / " + it.performer;
+        out.push_back({ it.vpath, name });
+    }
+    if (refs) for (auto& f : cl.files) refs->push_back(lower(f));
+    return true;
+}
+
+// フォルダの中の対応ファイルを集める (ファイルを名前順に、そのあとサブフォルダを名前順に)。
+// CUE があればトラックに展開し、その CUE が指す BIN / WAV / FLAC は重ねて並べない。
+void collect_folder(const std::wstring& dir, std::vector<PlItem>& out, int depth = 0) {
     if (depth > 8 || out.size() > 20000) return;
     std::vector<std::wstring> files, dirs;
     WIN32_FIND_DATAW fd;
@@ -149,12 +185,21 @@ void collect_folder(const std::wstring& dir, std::vector<std::wstring>& out, int
         if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L"..")) continue;
         if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
             if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) dirs.push_back(fd.cFileName);
-        } else if (op_is_supported_ext(fd.cFileName)) files.push_back(fd.cFileName);
+        } else if (op_is_supported_ext(fd.cFileName) || has_ext(fd.cFileName, L".cue")) files.push_back(fd.cFileName);
     } while (FindNextFileW(h, &fd));
     FindClose(h);
     std::sort(files.begin(), files.end(), natural_less);
     std::sort(dirs.begin(), dirs.end(), natural_less);
-    for (auto& f : files) out.push_back(dir + L"\\" + f);
+    std::vector<PlItem> items; std::vector<std::wstring> refs;
+    for (auto& f : files) {
+        std::wstring p = dir + L"\\" + f;
+        if (has_ext(f, L".cue")) add_cue(p, items, &refs);
+        else items.push_back({ p, f });
+    }
+    for (auto& it : items) {
+        if (!op_is_cue_vpath(it.path) && std::find(refs.begin(), refs.end(), lower(it.path)) != refs.end()) continue;
+        out.push_back(it);
+    }
     for (auto& d : dirs) collect_folder(dir + L"\\" + d, out, depth + 1);
 }
 
@@ -164,6 +209,13 @@ int pl_index_of(const std::wstring& path) {
     int r = -1;
     AcquireSRWLockShared(&g_plLock);
     for (size_t i = 0; i < g_pl.size(); i++) if (_wcsicmp(g_pl[i].c_str(), path.c_str()) == 0) { r = (int)i; break; }
+    ReleaseSRWLockShared(&g_plLock);
+    return r;
+}
+std::wstring pl_name_at(int i) {
+    std::wstring r;
+    AcquireSRWLockShared(&g_plLock);
+    if (i >= 0 && i < (int)g_plName.size()) r = g_plName[(size_t)i];
     ReleaseSRWLockShared(&g_plLock);
     return r;
 }
@@ -188,21 +240,39 @@ void fit_window_to_list(int count);
 
 // ファイルやフォルダ (複数可) を開く。append なら今のリストの後ろに足す (再生は止めない)。
 void open_items(const std::vector<std::wstring>& items, bool append) {
-    std::vector<std::wstring> found;
+    std::vector<PlItem> found; std::vector<std::wstring> refs, cues;
+    std::wstring cueErr;
+    auto take_cue = [&](const std::wstring& cue) {
+        std::wstring k = lower(cue);
+        if (std::find(cues.begin(), cues.end(), k) != cues.end()) return true;   // BIN と CUE を一緒に渡されたとき用
+        cues.push_back(k);
+        return add_cue(cue, found, &refs, &cueErr);
+    };
     for (auto& it : items) {
         std::wstring p = full_path(it);
         while (p.size() > 3 && (p.back() == L'\\' || p.back() == L'/')) p.pop_back();
         DWORD a = GetFileAttributesW(p.c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) collect_folder(p, found);
-        else found.push_back(p);
+        else if (has_ext(p, L".cue")) take_cue(p);
+        else if (has_ext(p, L".bin") || has_ext(p, L".img")) {
+            // BIN だけ渡されたら、同じ名前の CUE を探す
+            size_t d = p.find_last_of(L'.');
+            std::wstring cue = p.substr(0, d) + L".cue";
+            if (GetFileAttributesW(cue.c_str()) != INVALID_FILE_ATTRIBUTES) take_cue(cue);
+            else cueErr = L"BIN の再生には同じ名前の CUE ファイルが必要です";
+        }
+        else found.push_back({ p, file_name(p) });
     }
-    if (found.empty()) { osd(L"再生できるファイルが見つかりません"); return; }
+    // CUE と、その CUE が指すファイルを一緒に渡されたときは CUE のほうだけ使う
+    found.erase(std::remove_if(found.begin(), found.end(), [&](const PlItem& x) {
+        return !op_is_cue_vpath(x.path) && std::find(refs.begin(), refs.end(), lower(x.path)) != refs.end(); }), found.end());
+    if (found.empty()) { osd(cueErr.empty() ? L"再生できるファイルが見つかりません" : cueErr); return; }
     g_lastOpenTick = GetTickCount();
     if (append && !g_st.path.empty()) {
         AcquireSRWLockExclusive(&g_plLock);
-        if (g_pl.empty()) g_pl.push_back(g_st.path);
-        for (auto& f : found) g_pl.push_back(f);
+        if (g_pl.empty()) { g_pl.push_back(g_st.path); g_plName.push_back(g_st.src.title.empty() ? shown_name(g_st.path) : g_st.src.title); }
+        for (auto& f : found) { g_pl.push_back(f.path); g_plName.push_back(f.name); }
         int n = (int)g_pl.size();
         ReleaseSRWLockExclusive(&g_plLock);
         fit_window_to_list(n);
@@ -210,21 +280,22 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
         return;
     }
     AcquireSRWLockExclusive(&g_plLock);
-    g_pl = found;
+    g_pl.clear(); g_plName.clear();
+    for (auto& f : found) { g_pl.push_back(f.path); g_plName.push_back(f.name); }
     ReleaseSRWLockExclusive(&g_plLock);
     g_plSel = found.size() > 1 ? 0 : -1; g_plScroll = 0; g_plHover = -1;
     if (found.size() > 1) fit_window_to_list((int)found.size());
-    play_path(found[0]);
+    play_path(found[0].path);
     InvalidateRect(g_wnd, nullptr, FALSE);
 }
 
 void open_dialog() {
     static wchar_t file[32768];
     file[0] = 0;
-    std::wstring initDir = dir_name(g_st.path);
+    std::wstring initDir = dir_name(real_file(g_st.path));
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof of; of.hwndOwner = g_wnd;
-    of.lpstrFilter = L"音楽ファイル (*.flac;*.wav;*.dsf;*.dff)\0*.flac;*.fla;*.wav;*.dsf;*.dff\0すべてのファイル (*.*)\0*.*\0";
+    of.lpstrFilter = L"音楽ファイル (*.flac;*.wav;*.dsf;*.dff;*.cue)\0*.flac;*.fla;*.wav;*.dsf;*.dff;*.cue\0すべてのファイル (*.*)\0*.*\0";
     of.lpstrFile = file; of.nMaxFile = (DWORD)(sizeof file / sizeof file[0]);
     of.lpstrInitialDir = initDir.empty() ? nullptr : initDir.c_str();
     of.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_EXPLORER | OFN_ALLOWMULTISELECT;
@@ -513,6 +584,24 @@ int row_from_point(POINT pt) {
     return i < pl_count() ? i : -1;
 }
 
+// 「出力: デバイス名 〔プリセット名〕」。どのデバイスプリセットで鳴っているかがわかるようにする。
+std::wstring out_line() {
+    std::wstring t = L"出力: " + g_st.deviceName;
+    if (g_st.preset == 3) t += L" 〔設定画面で試聴中〕";
+    else if (g_st.preset >= 0 && g_st.preset < 3) {
+        const std::wstring& n = g_app.cfg.dev[g_st.preset].name;
+        wchar_t b[16]; swprintf(b, 16, L"第%d", g_st.preset + 1);
+        t += L" 〔" + (n.empty() ? std::wstring(b) : n) + L"〕";
+    }
+    return t;
+}
+// ASIO パネルを開く対象: 再生中ならそのプリセット、そうでなければ最初の ASIO のプリセット
+int asio_preset() {
+    if (g_st.preset >= 0 && g_st.preset < 3 && g_app.cfg.dev[g_st.preset].s.outType == BS_OUT_ASIO) return g_st.preset;
+    for (int i = 0; i < 3; i++) if (g_app.cfg.dev[i].enabled && g_app.cfg.dev[i].s.outType == BS_OUT_ASIO) return i;
+    return -1;
+}
+
 void draw_info(HDC dc) {
     const RECT& r = g_lay.info;
     fill(dc, r, RGB(0, 0, 0));
@@ -536,12 +625,12 @@ void draw_info(HDC dc) {
     if (g_st.path.empty()) {
         text(L"OtonumaPlayer", g_fontBig, cMain);
         y += S(4);
-        text(L"FLAC / WAV / DSF / DFF やフォルダをここへドロップするか、Ctrl+O で開きます。", g_fontInfo, cSub, true);
+        text(L"FLAC / WAV / DSF / DFF ・CUE やフォルダをここへドロップするか、Ctrl+O で開きます。", g_fontInfo, cSub, true);
         text(L"Space: 再生/一時停止   ←→: 10 秒移動   ↑↓・ホイール: 音量   O: 設定", g_fontInfo, cDim, true);
         if (!g_st.lastError.empty()) { y += S(4); text(g_st.lastError, g_fontInfo, cErr, true); }
         return;
     }
-    text(g_st.src.title.empty() ? file_name(g_st.path) : g_st.src.title, g_fontBig, cMain);
+    text(g_st.src.title.empty() ? shown_name(g_st.path) : g_st.src.title, g_fontBig, cMain);
     std::wstring who = g_st.src.artist;
     if (!g_st.src.album.empty()) who += (who.empty() ? L"" : L" / ") + g_st.src.album;
     if (!who.empty()) text(who, g_fontInfo, cSub);
@@ -549,11 +638,11 @@ void draw_info(HDC dc) {
     std::wstring fmtLine = g_st.src.codec.empty() ? std::wstring() : rate_text(g_st.src);
     if (lm) {
         // リスト表示のときは形式と出力先を 1 行にまとめて、リストに場所を譲る
-        if (g_st.streamOpen) fmtLine += (fmtLine.empty() ? L"" : L"   ") + (L"出力: " + g_st.deviceName);
+        if (g_st.streamOpen) fmtLine += (fmtLine.empty() ? L"" : L"   ") + out_line();
         text(fmtLine, g_fontInfo, cSub);
     } else {
         text(fmtLine, g_fontInfo, cSub);
-        if (g_st.streamOpen) text(L"出力: " + g_st.deviceName, g_fontInfo, cSub);
+        if (g_st.streamOpen) text(out_line(), g_fontInfo, cSub);
     }
     if (g_st.streamOpen && g_app.detail) {
         text(g_st.backendInfo, g_fontInfo, cDim, true);
@@ -609,7 +698,7 @@ void draw_info(HDC dc) {
         RECT nr = { tx, row.top, tx + nsz.cx + S(4), row.bottom };
         DrawTextW(dc, num, -1, &nr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         RECT tr = { nr.right + S(8), row.top, row.right - S(6), row.bottom };
-        std::wstring name = file_name(pl_at(i));
+        std::wstring name = pl_name_at(i);
         DrawTextW(dc, name.c_str(), -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     }
     if (overflow) {   // 位置を示す細いバー
@@ -663,7 +752,7 @@ void paint(HWND h) {
 void update_title() {
     if (g_st.path == g_titlePath) return;
     g_titlePath = g_st.path;
-    std::wstring t = g_st.path.empty() ? std::wstring(OP_APP_NAME_W) : file_name(g_st.path) + L" - " OP_APP_NAME_W;
+    std::wstring t = g_st.path.empty() ? std::wstring(OP_APP_NAME_W) : shown_name(g_st.path) + L" - " OP_APP_NAME_W;
     SetWindowTextW(g_wnd, t.c_str());
 }
 
@@ -672,7 +761,7 @@ void update_menu() {
     CheckMenuItem(g_menu, IDM_DETAIL, g_app.detail ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_TOPMOST, g_app.topMost ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_MUTE, g_app.mute ? MF_CHECKED : MF_UNCHECKED);
-    EnableMenuItem(g_menu, IDM_VENDOR, g_app.cfg.out.outType == BS_OUT_ASIO ? MF_ENABLED : MF_GRAYED);
+    EnableMenuItem(g_menu, IDM_VENDOR, asio_preset() >= 0 ? MF_ENABLED : MF_GRAYED);
     EnableMenuItem(g_menu, IDM_OPENFOLDER, g_st.path.empty() ? MF_GRAYED : MF_ENABLED);
 }
 
@@ -688,7 +777,7 @@ void command(int id) {
     case IDM_OPEN: open_dialog(); break;
     case IDM_OPENFOLDER:
         if (!g_st.path.empty()) {
-            std::wstring arg = L"/select,\"" + g_st.path + L"\"";
+            std::wstring arg = L"/select,\"" + real_file(g_st.path) + L"\"";
             ShellExecuteW(g_wnd, L"open", L"explorer.exe", arg.c_str(), nullptr, SW_SHOWNORMAL);
         }
         break;
@@ -715,7 +804,7 @@ void command(int id) {
         SetWindowPos(g_wnd, g_app.topMost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
         break;
     case IDM_SETTINGS: app_show_settings(g_wnd); break;
-    case IDM_VENDOR: g_player.vendor_panel(); break;
+    case IDM_VENDOR: if (asio_preset() >= 0) g_player.vendor_panel(asio_preset()); break;
     case IDM_ASSOC: register_assoc(); break;
     case IDM_UNASSOC: unregister_assoc(); break;
     case IDM_MANUAL: {
@@ -1064,49 +1153,103 @@ std::wstring app_ini_path() {
     return cached;
 }
 
-void app_set_defaults(PlayerConfig& c) { c = PlayerConfig(); }
+void app_set_defaults(PlayerConfig& c) {
+    c = PlayerConfig();
+    c.dev[0].name = L"第1デバイス";
+    // 第1 (WASAPI 排他) で開けない機器 (Bluetooth ヘッドセットなど) でも、何もしなくても鳴るようにしておく
+    c.dev[1].name = L"第2デバイス"; c.dev[1].s.outType = BS_OUT_WASAPI_SHARED; c.dev[1].enabled = 1;
+    c.dev[2].name = L"第3デバイス"; c.dev[2].s.outType = BS_OUT_WASAPI_SHARED; c.dev[2].enabled = 0;
+}
 
 namespace {
 const wchar_t kSec[] = L"OtonumaPlayer";
-int ini_int(const wchar_t* k, int def) { return (int)GetPrivateProfileIntW(kSec, k, def, app_ini_path().c_str()); }
-double ini_dbl(const wchar_t* k, double def) {
-    wchar_t b[64]; GetPrivateProfileStringW(kSec, k, L"", b, 64, app_ini_path().c_str());
+int ini_int_s(const wchar_t* sec, const wchar_t* k, int def) { return (int)GetPrivateProfileIntW(sec, k, def, app_ini_path().c_str()); }
+double ini_dbl_s(const wchar_t* sec, const wchar_t* k, double def) {
+    wchar_t b[64]; GetPrivateProfileStringW(sec, k, L"", b, 64, app_ini_path().c_str());
     return b[0] ? _wtof(b) : def;
 }
-std::wstring ini_str(const wchar_t* k) {
-    wchar_t b[1024]; GetPrivateProfileStringW(kSec, k, L"", b, 1024, app_ini_path().c_str());
-    return b;
+std::wstring ini_str_s(const wchar_t* sec, const wchar_t* k, const std::wstring& def = std::wstring()) {
+    wchar_t b[1024]; GetPrivateProfileStringW(sec, k, L"\x01", b, 1024, app_ini_path().c_str());
+    return b[0] == 1 ? def : std::wstring(b);
 }
-void put_int(const wchar_t* k, int v) { wchar_t b[32]; swprintf(b, 32, L"%d", v); WritePrivateProfileStringW(kSec, k, b, app_ini_path().c_str()); }
-void put_dbl(const wchar_t* k, double v) { wchar_t b[32]; swprintf(b, 32, L"%.3f", v); WritePrivateProfileStringW(kSec, k, b, app_ini_path().c_str()); }
-void put_str(const wchar_t* k, const std::wstring& v) { WritePrivateProfileStringW(kSec, k, (L"\"" + v + L"\"").c_str(), app_ini_path().c_str()); }
+void put_int_s(const wchar_t* sec, const wchar_t* k, int v) { wchar_t b[32]; swprintf(b, 32, L"%d", v); WritePrivateProfileStringW(sec, k, b, app_ini_path().c_str()); }
+void put_dbl_s(const wchar_t* sec, const wchar_t* k, double v) { wchar_t b[32]; swprintf(b, 32, L"%.3f", v); WritePrivateProfileStringW(sec, k, b, app_ini_path().c_str()); }
+void put_str_s(const wchar_t* sec, const wchar_t* k, const std::wstring& v) { WritePrivateProfileStringW(sec, k, (L"\"" + v + L"\"").c_str(), app_ini_path().c_str()); }
+int ini_int(const wchar_t* k, int def) { return ini_int_s(kSec, k, def); }
+void put_int(const wchar_t* k, int v) { put_int_s(kSec, k, v); }
+
+// 出力先 1 つぶんの調整値を、指定したセクションから読む / 書く
+void load_out(const wchar_t* sec, BsSettings& s) {
+    s.outType = ini_int_s(sec, L"OutType", s.outType);
+    s.devWasapi = ini_str_s(sec, L"DeviceWasapi", s.devWasapi); s.devShared = ini_str_s(sec, L"DeviceShared", s.devShared);
+    s.devKs = ini_str_s(sec, L"DeviceKs", s.devKs); s.devAsio = ini_str_s(sec, L"DeviceAsio", s.devAsio);
+    s.pacerHz = ini_dbl_s(sec, L"PacerHz", s.pacerHz);
+    s.prefillSec = ini_dbl_s(sec, L"PrefillSec", s.prefillSec);
+    s.driveMode = ini_int_s(sec, L"DriveMode", s.driveMode);
+    s.spinUs = ini_int_s(sec, L"SpinUs", s.spinUs);
+    s.ksQueue = ini_int_s(sec, L"KsQueue", s.ksQueue);
+    s.rtLeadMs = ini_int_s(sec, L"RtLeadMs", s.rtLeadMs);
+    s.startSilenceMs = ini_int_s(sec, L"StartSilenceMs", s.startSilenceMs);
+    s.asioFirstCh = ini_int_s(sec, L"AsioFirstCh", s.asioFirstCh);
+    s.outPriority = ini_int_s(sec, L"OutPriority", s.outPriority);
+    s.cpuCore = ini_int_s(sec, L"OutCore", s.cpuCore);
+    s.timerRes = ini_int_s(sec, L"TimerRes", s.timerRes);
+    s.memLock = ini_int_s(sec, L"MemLock", s.memLock);
+    s.dsdMode = ini_int_s(sec, L"DsdMode", s.dsdMode);
+    s.dopMax = ini_int_s(sec, L"DopMax", s.dopMax);
+    s.ksFallback = ini_int_s(sec, L"KsFallback", s.ksFallback);
+}
+void save_out(const wchar_t* sec, const BsSettings& s) {
+    put_int_s(sec, L"OutType", s.outType);
+    put_str_s(sec, L"DeviceWasapi", s.devWasapi); put_str_s(sec, L"DeviceShared", s.devShared);
+    put_str_s(sec, L"DeviceKs", s.devKs); put_str_s(sec, L"DeviceAsio", s.devAsio);
+    put_dbl_s(sec, L"PacerHz", s.pacerHz); put_dbl_s(sec, L"PrefillSec", s.prefillSec);
+    put_int_s(sec, L"DriveMode", s.driveMode); put_int_s(sec, L"SpinUs", s.spinUs); put_int_s(sec, L"KsQueue", s.ksQueue);
+    put_int_s(sec, L"RtLeadMs", s.rtLeadMs); put_int_s(sec, L"StartSilenceMs", s.startSilenceMs); put_int_s(sec, L"AsioFirstCh", s.asioFirstCh);
+    put_int_s(sec, L"OutPriority", s.outPriority); put_int_s(sec, L"OutCore", s.cpuCore); put_int_s(sec, L"TimerRes", s.timerRes);
+    put_int_s(sec, L"MemLock", s.memLock); put_int_s(sec, L"DsdMode", s.dsdMode); put_int_s(sec, L"DopMax", s.dopMax); put_int_s(sec, L"KsFallback", s.ksFallback);
+}
+const wchar_t* kDevSec[3] = { L"Device1", L"Device2", L"Device3" };
 }
 
 void app_load_settings() {
     PlayerConfig& c = g_app.cfg;
     app_set_defaults(c);
-    BsSettings& s = c.out;
-    s.outType = ini_int(L"OutType", s.outType);
-    s.devWasapi = ini_str(L"DeviceWasapi"); s.devKs = ini_str(L"DeviceKs"); s.devAsio = ini_str(L"DeviceAsio");
-    s.pacerHz = ini_dbl(L"PacerHz", s.pacerHz);
-    s.prefillSec = ini_dbl(L"PrefillSec", s.prefillSec);
-    s.driveMode = ini_int(L"DriveMode", s.driveMode);
-    s.spinUs = ini_int(L"SpinUs", s.spinUs);
-    s.ksQueue = ini_int(L"KsQueue", s.ksQueue);
-    s.rtLeadMs = ini_int(L"RtLeadMs", s.rtLeadMs);
-    s.startSilenceMs = ini_int(L"StartSilenceMs", s.startSilenceMs);
-    s.asioFirstCh = ini_int(L"AsioFirstCh", s.asioFirstCh);
-    s.outPriority = ini_int(L"OutPriority", s.outPriority);
-    s.cpuCore = ini_int(L"OutCore", s.cpuCore);
-    s.timerRes = ini_int(L"TimerRes", s.timerRes);
-    s.memLock = ini_int(L"MemLock", s.memLock);
-    s.dsdMode = ini_int(L"DsdMode", s.dsdMode);
-    s.dopMax = ini_int(L"DopMax", s.dopMax);
-    s.ksFallback = ini_int(L"KsFallback", s.ksFallback);
+    if (ini_int_s(kDevSec[0], L"OutType", -999) != -999) {
+        // デバイスプリセットごとのセクション [Device1]〜[Device3]
+        for (int i = 0; i < 3; i++) {
+            DevPreset& d = c.dev[i];
+            d.name = ini_str_s(kDevSec[i], L"Name", d.name);
+            d.devName = ini_str_s(kDevSec[i], L"DeviceName", d.devName);
+            d.enabled = ini_int_s(kDevSec[i], L"Enabled", d.enabled);
+            load_out(kDevSec[i], d.s);
+            d.procPriority = ini_int_s(kDevSec[i], L"ProcPriority", d.procPriority);
+            d.decodeCore = ini_int_s(kDevSec[i], L"DecodeCore", d.decodeCore);
+        }
+    } else if (ini_int(L"OutType", -999) != -999) {
+        // v1.2.0 までの INI (出力先 1 つ + 第2・第3候補) を引き継ぐ。調整値は第1のものを全部に写す。
+        DevPreset& d0 = c.dev[0];
+        load_out(kSec, d0.s);
+        d0.procPriority = ini_int(L"ProcPriority", 0); d0.decodeCore = ini_int(L"DecodeCore", -1);
+        const wchar_t* tk[2] = { L"Alt1Type", L"Alt2Type" }; const wchar_t* dk[2] = { L"Alt1Device", L"Alt2Device" };
+        for (int i = 0; i < 2; i++) {
+            DevPreset& d = c.dev[i + 1];
+            int t = ini_int(tk[i], i == 0 ? BS_OUT_WASAPI_SHARED : -1);
+            std::wstring name = d.name;
+            d = d0; d.name = name; d.enabled = t >= 0;
+            d.s.outType = t >= 0 ? t : BS_OUT_WASAPI_SHARED;
+            std::wstring dev = ini_str_s(kSec, dk[i]);
+            switch (d.s.outType) {
+            case BS_OUT_ASIO: d.s.devAsio = dev; break;
+            case BS_OUT_WASAPI: d.s.devWasapi = dev; break;
+            case BS_OUT_WASAPI_SHARED: d.s.devShared = dev; break;
+            case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: d.s.devKs = dev; break;
+            }
+        }
+    }
     c.memPlay = ini_int(L"MemPlay", c.memPlay);
     c.dither = ini_int(L"Dither", c.dither);
-    c.procPriority = ini_int(L"ProcPriority", c.procPriority);
-    c.decodeCore = ini_int(L"DecodeCore", c.decodeCore);
+    c.cueGap = ini_int(L"CueGap", c.cueGap);
     op_config_clamp(c);
     g_app.volume = ini_int(L"Volume", 100);
     if (g_app.volume < 0 || g_app.volume > 100) g_app.volume = 100;
@@ -1119,20 +1262,20 @@ void app_load_settings() {
 
 void app_save_settings() {
     const PlayerConfig& c = g_app.cfg;
-    const BsSettings& s = c.out;
-    put_int(L"OutType", s.outType);
-    put_str(L"DeviceWasapi", s.devWasapi); put_str(L"DeviceKs", s.devKs); put_str(L"DeviceAsio", s.devAsio);
-    put_dbl(L"PacerHz", s.pacerHz); put_dbl(L"PrefillSec", s.prefillSec);
-    put_int(L"DriveMode", s.driveMode); put_int(L"SpinUs", s.spinUs); put_int(L"KsQueue", s.ksQueue);
-    put_int(L"RtLeadMs", s.rtLeadMs); put_int(L"StartSilenceMs", s.startSilenceMs); put_int(L"AsioFirstCh", s.asioFirstCh);
-    put_int(L"OutPriority", s.outPriority); put_int(L"OutCore", s.cpuCore); put_int(L"TimerRes", s.timerRes);
-    put_int(L"MemLock", s.memLock); put_int(L"DsdMode", s.dsdMode); put_int(L"DopMax", s.dopMax); put_int(L"KsFallback", s.ksFallback);
-    put_int(L"MemPlay", c.memPlay); put_int(L"Dither", c.dither); put_int(L"ProcPriority", c.procPriority); put_int(L"DecodeCore", c.decodeCore);
+    for (int i = 0; i < 3; i++) {
+        const DevPreset& d = c.dev[i];
+        put_str_s(kDevSec[i], L"Name", d.name);
+        put_str_s(kDevSec[i], L"DeviceName", d.devName);
+        put_int_s(kDevSec[i], L"Enabled", d.enabled);
+        save_out(kDevSec[i], d.s);
+        put_int_s(kDevSec[i], L"ProcPriority", d.procPriority);
+        put_int_s(kDevSec[i], L"DecodeCore", d.decodeCore);
+    }
+    put_int(L"MemPlay", c.memPlay); put_int(L"Dither", c.dither); put_int(L"CueGap", c.cueGap);
     put_int(L"Volume", g_app.volume);
     put_int(L"AutoNext", g_app.autoNext); put_int(L"TopMost", g_app.topMost); put_int(L"Detail", g_app.detail);
     put_int(L"WinX", g_app.winX); put_int(L"WinY", g_app.winY); put_int(L"WinW", g_app.winW); put_int(L"WinH", g_app.winH);
 }
-
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     // コマンドライン: 最初の引数を再生するファイルとして扱う
     std::vector<std::wstring> args;

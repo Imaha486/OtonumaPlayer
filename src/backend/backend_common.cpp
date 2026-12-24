@@ -5,6 +5,7 @@ BsBackend* bs_create_backend(int outType) {
     switch (outType) {
     case BS_OUT_ASIO: return bs_new_asio();
     case BS_OUT_WASAPI: return bs_new_wasapi();
+    case BS_OUT_WASAPI_SHARED: return bs_new_wasapi_shared();
     case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: return bs_new_ks(outType);
     case BS_OUT_NULL: return bs_new_null();
     }
@@ -15,7 +16,7 @@ void bs_enum_devices(int outType, std::vector<BsDeviceInfo>& out) {
     out.clear();
     switch (outType) {
     case BS_OUT_ASIO: bs_enum_asio(out); break;
-    case BS_OUT_WASAPI: bs_enum_wasapi(out); break;
+    case BS_OUT_WASAPI: case BS_OUT_WASAPI_SHARED: bs_enum_wasapi(out); break;
     case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: bs_enum_ks(out); break;
     case BS_OUT_NULL: out.push_back(BsDeviceInfo{ L"null", L"null（音は出さない・試験用）" }); break;
     }

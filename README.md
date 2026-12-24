@@ -12,12 +12,15 @@ A minimal Win32 audio player for FLAC and DSD: double-click a file and it plays,
 
 ## 特徴
 
-- 対応形式: FLAC / WAV / DSF / DFF (非圧縮)
+- 対応形式: FLAC / WAV / DSF / DFF (非圧縮) / CUE シート
 - 出力方式: WASAPI 排他 / Kernel Streaming (パケット・WaveRT) / ASIO (ネイティブ DSD・DoP)
+- Bluetooth ヘッドセットなど排他で開けない機器は WASAPI 共有 (Windows のミキサー経由) で再生
+- デバイスプリセット: 出力先と調整値の組を 3 つまで登録し、つながっている機器に合わせて自動で使い分け
 - 音量 100% のときはビットパーフェクト (リサンプル・ディザなし)
 - 受け渡し周期 (1〜1000 Hz)、駆動方式、先読みバッファ、スレッド優先度、CPU コア固定、タイマー分解能、メモリ再生などを調整可能
 - フォルダや複数ファイルを開くとトラックリストを表示 (ダブルクリックで選曲)
-- 連続再生 (同じレートの曲はギャップレス)
+- ギャップレス再生 (次の曲を先に開いておき、同じレートなら 1 サンプルの隙間もなくつなぐ)
+- CUE シート対応 (BIN+CUE、WAV/FLAC+CUE。プリギャップを再現)
 - インストール不要・単体 EXE。設定は EXE と同じフォルダの `OtonumaPlayer.ini`
 
 ## 操作
@@ -51,7 +54,7 @@ cmake --build build --config Release
 ```
 src/app      ウインドウ・操作・設定ダイアログ
 src/player   再生エンジン (デコード → リングバッファ → 出力)
-src/decode   FLAC (dr_flac) / WAV / DSF / DFF の読み取り
+src/decode   FLAC (dr_flac) / WAV / DSF / DFF / CUE の読み取り
 src/backend  出力 (WASAPI 排他 / KS / ASIO)。OtonumaASIO と共通
 src/engine   リングバッファ・タイマーなどの小物
 ```

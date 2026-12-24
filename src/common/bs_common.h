@@ -8,7 +8,7 @@
 #include <string>
 
 #define OP_APP_NAME_W     L"OtonumaPlayer"
-#define OP_VERSION_STR_W  L"1.0.0"
+#define OP_VERSION_STR_W  L"1.2.0"
 
 // ---- 出力方式 ----
 enum BsOutType {
@@ -19,6 +19,7 @@ enum BsOutType {
     BS_OUT_KS_RT = 4,     // KS WaveRT 方式に固定
     BS_OUT_NET = 5,       // (未使用)
     BS_OUT_NULL = 6,      // 試験用 (音は出さない)
+    BS_OUT_WASAPI_SHARED = 7, // WASAPI 共有 (Windows のミキサー経由。Bluetooth など排他で開けない機器用)
     BS_OUT_COUNT
 };
 
@@ -31,6 +32,7 @@ enum BsDsdMode   { BS_DSD_AUTO = 0, BS_DSD_NATIVE = 1, BS_DSD_DOP = 2 };
 struct BsSettings {
     int    outType        = BS_OUT_WASAPI;
     std::wstring devWasapi;               // エンドポイント ID (空 = 既定のデバイス)
+    std::wstring devShared;               // WASAPI 共有のエンドポイント ID (空 = 既定のデバイス)
     std::wstring devKs;                   // デバイスインターフェースのパス
     std::wstring devAsio;                 // ASIO ドライバ名
     double pacerHz        = 10.0;         // 受け渡し周期
@@ -59,6 +61,7 @@ inline const wchar_t* bs_out_type_name(int t) {
     switch (t) {
     case BS_OUT_ASIO: return L"ASIO";
     case BS_OUT_WASAPI: return L"WASAPI 排他";
+    case BS_OUT_WASAPI_SHARED: return L"WASAPI 共有（ミキサー経由）";
     case BS_OUT_KS_AUTO: return L"KS（自動選択）";
     case BS_OUT_KS_PACKET: return L"KS パケット";
     case BS_OUT_KS_RT: return L"KS WaveRT";

@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string>
 #include <memory>
+#include <vector>
 
 // ファイルの読み口。メモリに全部読み込む方式と、その都度読む方式がある。
 class ByteSource {
@@ -33,6 +34,7 @@ struct SrcInfo {
     uint64_t total = 0;       // PCM: フレーム数 / DSD: チャンネルあたりのバイト数 (1 バイト = 8 サンプル)
     std::wstring codec;       // "FLAC" "WAV" "DSF" "DFF"
     std::wstring title, artist, album;
+    bool converted = false;   // DSD を PCM に変換して渡している
     // 再生位置の単位 (PCM: 1 フレーム, DSD: 1 バイト) が 1 秒にいくつあるか
     double units_per_sec() const { return dsd ? rate / 8.0 : rate; }
 };
@@ -56,6 +58,25 @@ Decoder* op_new_flac(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_wav(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_dsf(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_dff(std::unique_ptr<ByteSource>& src, std::wstring& err);
+
+// ---- CUE シート ----
+// CUE の 1 トラックは「CUE のパス*トラック番号」(例: C:\\music\\album.cue*03) という名前で扱う。
+struct CueList {
+    struct Item { std::wstring vpath; int number = 0; std::wstring title, performer; };
+    std::vector<Item> items;           // オーディオトラックだけ
+    std::vector<std::wstring> files;   // CUE が指しているファイル (BIN / WAV / FLAC)
+    std::wstring album, performer;
+};
+bool op_cue_list(const std::wstring& cuePath, CueList& out, std::wstring& err);
+bool op_is_cue_vpath(const std::wstring& path, std::wstring* cuePath = nullptr, int* track = nullptr);
+
+// ファイルまたは CUE のトラックを開く。cueGaps: CUE のプリギャップ (PREGAP の無音など) を再現する。
+std::unique_ptr<Decoder> op_open_path(const std::wstring& path, bool toMemory, bool lockMem, uint64_t memLimit,
+                                      bool cueGaps, bool* inMem, std::wstring& err);
+
+// DSD を PCM に変換して読むデコーダーで包む / 元に戻す (DSD でなければ何もしない)
+std::unique_ptr<Decoder> op_dsd_to_pcm(std::unique_ptr<Decoder> d);
+std::unique_ptr<Decoder> op_dsd_unwrap(std::unique_ptr<Decoder> d);
 
 // 対応する拡張子か (関連付け・フォルダ内の次の曲探しに使う)
 bool op_is_supported_ext(const std::wstring& path);

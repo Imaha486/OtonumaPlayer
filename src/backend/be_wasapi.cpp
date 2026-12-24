@@ -286,9 +286,179 @@ private:
     REFERENCE_TIME minPeriod_ = 0;
     std::wstring name_, info_;
 };
+
+// ---------------------------------------------------------------------------
+// WASAPI 共有モード: Windows のミキサーを通して鳴らす。
+// Bluetooth ヘッドセットのように排他モードで開けない機器や、ほかのアプリの音と一緒に鳴らしたいとき用。
+// サンプルレートの変換は Windows に任せる (ビットパーフェクトではない)。
+// ---------------------------------------------------------------------------
+#ifndef AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
+#define AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM 0x80000000
+#endif
+#ifndef AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY
+#define AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY 0x08000000
+#endif
+#ifndef AUDCLNT_E_DEVICE_INVALIDATED
+#define AUDCLNT_E_DEVICE_INVALIDATED ((HRESULT)0x88890004L)
+#endif
+
+class WasapiSharedBackend : public BsBackend {
+public:
+    ~WasapiSharedBackend() { stop(); close(); detach(); }
+    int type() const override { return BS_OUT_WASAPI_SHARED; }
+
+    bool attach(const std::wstring& id, void*, std::wstring& err) override {
+        detach();
+        IMMDeviceEnumerator* en = make_enumerator();
+        if (!en) { err = L"MMDeviceEnumerator を作れません"; return false; }
+        HRESULT hr;
+        if (id.empty()) hr = en->GetDefaultAudioEndpoint(eRender, eConsole, &dev_);
+        else hr = en->GetDevice(id.c_str(), &dev_);
+        en->Release();
+        if (FAILED(hr) || !dev_) { err = bs_hr_str(L"出力デバイスが見つかりません", hr); dev_ = nullptr; return false; }
+        DWORD state = 0;
+        if (SUCCEEDED(dev_->GetState(&state)) && state != DEVICE_STATE_ACTIVE) {
+            err = L"出力デバイスが接続されていません"; safe_release(dev_); return false;
+        }
+        name_ = device_friendly_name(dev_);
+        return true;
+    }
+    void detach() override { safe_release(dev_); }
+    bool can_rate(double, bool dsd, int) override { return dev_ != nullptr && !dsd; }
+
+    bool open(const BsOpenRequest& rq, BsEngineIO* io, BsFormat& fmt, std::wstring& err) override {
+        close();
+        if (!dev_) { err = L"デバイスがありません"; return false; }
+        if (rq.dsd) { err = L"共有モードでは DSD をそのまま送れません"; return false; }
+        io_ = io;
+        const double rate = rq.hostRate;
+        // Windows のミキサーが受け取れる形式に自動変換させる。バッファは 100 ms。
+        const DWORD flags = AUDCLNT_STREAMFLAGS_NOPERSIST | AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        HRESULT hr = E_FAIL; bool ok = false;
+        for (auto& c : bs_pcm_candidates(false)) {
+            safe_release(ac_);
+            hr = dev_->Activate(kIID_IAudioClient, CLSCTX_ALL, nullptr, (void**)&ac_);
+            if (FAILED(hr)) { err = bs_hr_str(L"IAudioClient を作れません", hr); return false; }
+            BsWaveFormatExtensible w; bs_fill_wfx(w, rate, rq.channels, c.container, c.valid);
+            hr = ac_->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 1000000, 0, (WAVEFORMATEX*)&w, nullptr);
+            if (SUCCEEDED(hr)) { bs_set_fmt(fmt, rate, rq.channels, c.container, c.valid, false); ok = true; break; }
+        }
+        if (!ok) { err = bs_hr_str(L"共有モードで初期化できません", hr); close(); return false; }
+        UINT32 bf = 0;
+        ac_->GetBufferSize(&bf);
+        bufFrames_ = bf;
+        REFERENCE_TIME defP = 0, minP = 0, lat = 0;
+        ac_->GetDevicePeriod(&defP, &minP);
+        if (defP <= 0) defP = 100000;
+        chunk_ = (uint32_t)(rate * (double)defP / 1e7 + 0.5);
+        if (chunk_ == 0) chunk_ = 1;
+        ac_->GetStreamLatency(&lat);
+        latency_ = bufFrames_ + (uint32_t)(rate * (double)lat / 1e7);
+        ev_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        ac_->SetEventHandle(ev_);
+        hr = ac_->GetService(kIID_IAudioRenderClient, (void**)&rc_);
+        if (FAILED(hr)) { err = bs_hr_str(L"IAudioRenderClient を取得できません", hr); close(); return false; }
+        fmt_ = fmt;
+        unsigned mixRate = 0;
+        WAVEFORMATEX* mix = nullptr;
+        if (SUCCEEDED(ac_->GetMixFormat(&mix)) && mix) { mixRate = mix->nSamplesPerSec; CoTaskMemFree(mix); }
+        wchar_t b[200];
+        if (mixRate && mixRate != (unsigned)(rate + 0.5))
+            swprintf(b, 200, L"WASAPI 共有 / Windows が %.6g kHz → %.6g kHz に変換 / バッファ %u フレーム", rate / 1000.0, mixRate / 1000.0, bufFrames_);
+        else
+            swprintf(b, 200, L"WASAPI 共有 / Windows のミキサー経由 / バッファ %u フレーム", bufFrames_);
+        info_ = b;
+        return true;
+    }
+
+    bool start(std::wstring& err) override {
+        if (!ac_ || th_) return th_ != nullptr;
+        BYTE* p = nullptr;
+        if (SUCCEEDED(rc_->GetBuffer(bufFrames_, &p))) {
+            io_->pull(p, bufFrames_);
+            rc_->ReleaseBuffer(bufFrames_, 0);
+        }
+        stopEv_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        startHr_ = S_OK;
+        startedEv_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        th_ = CreateThread(nullptr, 0, s_run, this, 0, nullptr);
+        WaitForSingleObject(startedEv_, 3000);
+        CloseHandle(startedEv_); startedEv_ = nullptr;
+        if (FAILED(startHr_)) { err = bs_hr_str(L"再生を開始できません", startHr_); stop(); return false; }
+        return true;
+    }
+    void stop() override {
+        if (!th_) return;
+        SetEvent(stopEv_);
+        WaitForSingleObject(th_, INFINITE);
+        CloseHandle(th_); th_ = nullptr;
+        CloseHandle(stopEv_); stopEv_ = nullptr;
+        if (ac_) { ac_->Stop(); ac_->Reset(); }
+    }
+    void close() override {
+        stop();
+        safe_release(rc_);
+        safe_release(ac_);
+        if (ev_) { CloseHandle(ev_); ev_ = nullptr; }
+    }
+    uint32_t chunk_frames() const override { return chunk_; }
+    uint32_t latency_frames() const override { return latency_; }
+    double effective_hz() const override { return chunk_ ? fmt_.deviceRate / chunk_ : 0; }
+    std::wstring device_name() const override { return name_; }
+    std::wstring info() const override { return info_; }
+
+private:
+    static DWORD WINAPI s_run(void* p) { ((WasapiSharedBackend*)p)->run(); return 0; }
+    void run() {
+        ComScope com;
+        io_->out_thread_begin();
+        startHr_ = ac_->Start();
+        SetEvent(startedEv_);
+        if (FAILED(startHr_)) { io_->out_thread_end(); return; }
+        HANDLE hs[2] = { stopEv_, ev_ };
+        bool lost = false;
+        for (;;) {
+            DWORD r = WaitForMultipleObjects(2, hs, FALSE, 2000);
+            if (r == WAIT_OBJECT_0) break;
+            if (lost) continue;
+            io_->wake_mark();
+            io_->out_thread_poll();
+            UINT32 pad = 0;
+            HRESULT hr = ac_->GetCurrentPadding(&pad);
+            if (SUCCEEDED(hr) && pad < bufFrames_) {
+                UINT32 avail = bufFrames_ - pad;
+                BYTE* p = nullptr;
+                hr = rc_->GetBuffer(avail, &p);
+                if (SUCCEEDED(hr)) { io_->pull(p, avail); rc_->ReleaseBuffer(avail, 0); }
+            }
+            if (FAILED(hr) || r == WAIT_TIMEOUT) {
+                // 機器が外れた・電源が切れた (Bluetooth の切断など)。次に使える出力先で開き直してもらう。
+                if (hr == AUDCLNT_E_DEVICE_INVALIDATED || r == WAIT_TIMEOUT) {
+                    lost = true;
+                    io_->report_error(L"出力デバイスとの接続が切れました");
+                    io_->request_reopen();
+                }
+            }
+        }
+        io_->out_thread_end();
+    }
+
+    IMMDevice* dev_ = nullptr;
+    IAudioClient* ac_ = nullptr;
+    IAudioRenderClient* rc_ = nullptr;
+    HANDLE ev_ = nullptr, th_ = nullptr, stopEv_ = nullptr, startedEv_ = nullptr;
+    volatile HRESULT startHr_ = S_OK;
+    BsEngineIO* io_ = nullptr;
+    BsFormat fmt_;
+    UINT32 bufFrames_ = 0;
+    uint32_t chunk_ = 0, latency_ = 0;
+    std::wstring name_, info_;
+};
 } // namespace
 
 BsBackend* bs_new_wasapi() { return new WasapiBackend(); }
+BsBackend* bs_new_wasapi_shared() { return new WasapiSharedBackend(); }
 
 void bs_enum_wasapi(std::vector<BsDeviceInfo>& out) {
     ComScope com;

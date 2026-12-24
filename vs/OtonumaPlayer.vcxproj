@@ -92,6 +92,8 @@
     <ClCompile Include="..\src\decode\dec_flac.cpp" />
     <ClCompile Include="..\src\decode\dec_wav.cpp" />
     <ClCompile Include="..\src\decode\dec_dsd.cpp" />
+    <ClCompile Include="..\src\decode\dec_cue.cpp" />
+    <ClCompile Include="..\src\decode\dec_dsd2pcm.cpp" />
     <ClCompile Include="..\src\engine\util.cpp" />
     <ClCompile Include="..\src\backend\backend_common.cpp" />
     <ClCompile Include="..\src\backend\be_null.cpp" />

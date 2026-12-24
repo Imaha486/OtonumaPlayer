@@ -11,12 +11,24 @@
 #include <vector>
 #include <memory>
 
-struct PlayerConfig {
-    BsSettings out;
-    int memPlay = 0;        // ファイル全体をメモリに読み込んでから再生
-    int dither = 1;         // 音量を下げたとき・ビット深度を落とすときに TPDF ディザをかける
+// デバイスプリセット: 出力先 1 つぶんの設定 (方式・デバイス・受け渡しまわりの調整) をひとまとめにしたもの。
+// 3 つまで持てて、再生を始めるたびに第1から順に試し、最初に開けたもので鳴らす。
+struct DevPreset {
+    int enabled = 1;        // 第1 は常に有効
+    std::wstring name;      // ユーザーが付ける名前
+    BsSettings s;
+    std::wstring devName;   // 登録したときのデバイスの表示名 (一覧表示用)
     int procPriority = 0;   // 0=通常 1=高
     int decodeCore = -1;    // デコードスレッドを固定するコア (-1 = 自動)
+};
+
+struct PlayerConfig {
+    DevPreset dev[3];
+    int trial = 0;          // 1 のあいだは trialDev だけで鳴らす (設定画面の「この設定で試す」)
+    DevPreset trialDev;
+    int memPlay = 0;        // ファイル全体をメモリに読み込んでから再生
+    int dither = 1;         // 音量を下げたとき・ビット深度を落とすときに TPDF ディザをかける
+    int cueGap = 1;         // CUE のプリギャップ (PREGAP の無音など) を再現する
 };
 void op_config_clamp(PlayerConfig& c);
 
@@ -34,6 +46,7 @@ struct PlayerStatus {
     bool streamOpen = false;
     BsFormat fmt;
     int outType = 0, outResolved = -1;
+    int preset = -1;              // 今鳴らしているデバイスプリセット (0〜2。開いていなければ -1)
     std::wstring deviceName, backendInfo;
     double hzReq = 0, hzEff = 0;
     uint32_t chunkFrames = 0;
@@ -74,7 +87,9 @@ public:
     void seek_to(double sec);
     void seek_rel(double deltaSec);
     void set_gain(double gain);       // 1.0 = そのまま (ビットパーフェクト)
-    void vendor_panel();
+    void vendor_panel(int preset);
+    // 設定画面での試し鳴らし。d を渡すとその設定だけで鳴らし、nullptr で通常 (第1から順に試す) に戻す。
+    void set_trial(const DevPreset* d, bool restart);
 
     void get_status(PlayerStatus& st);   // UI スレッドから定期的に呼ぶ
 
@@ -102,6 +117,10 @@ private:
 
     static DWORD WINAPI s_manager(void* p) { return ((Player*)p)->manager_loop(); }
     static DWORD WINAPI s_feeder(void* p) { return ((Player*)p)->feeder_loop(); }
+    static DWORD WINAPI s_preload(void* p) { return ((Player*)p)->preload_loop(); }
+    DWORD preload_loop();
+    void request_preload(const std::wstring& cur);
+    std::unique_ptr<Decoder> take_or_load(const std::wstring& path, bool* inMem, std::wstring& err);
     DWORD manager_loop();
     DWORD feeder_loop();
     void run_sync(const std::function<void()>& fn);
@@ -109,7 +128,9 @@ private:
     void pump_wait(HANDLE h, DWORD ms);
 
     // 管理スレッド上
-    bool m_attach(std::wstring& err);
+    bool m_attach(const BsSettings& s, std::wstring& err);
+    bool m_open_with(const BsSettings& s, std::wstring& err);
+    void m_set_convert(bool on);
     void m_detach();
     bool m_open_backend(std::wstring& err);
     bool m_start_stream(uint64_t posFrame, std::wstring& err);
@@ -146,6 +167,9 @@ private:
     std::unique_ptr<BsBackend> backend_;
     BsFormat fmt_;
     bool streamOpen_ = false;
+    std::atomic<int> attachedCand_{-1};   // 今つかんでいるのが何番目のデバイスプリセットか
+    bool convertDsd_ = false;    // DSD を PCM に変換して再生中 (feedLock_ で保護)
+    std::atomic<int> cShared_{0};
     bool outStarted_ = false;
     int timerResApplied_ = 0;
     int64_t lastReopenQpc_ = 0;
@@ -211,7 +235,13 @@ private:
     uint32_t wakeResetSeen_ = 0;
 
     // スレッド
-    HANDLE hManager_ = nullptr, hFeeder_ = nullptr;
+    HANDLE hManager_ = nullptr, hFeeder_ = nullptr, hPreload_ = nullptr;
+    // 次の曲の先読み (曲の変わり目でファイルを開く時間をなくす)
+    HANDLE evPreload_ = nullptr;
+    SRWLOCK preLock_ = SRWLOCK_INIT;
+    std::wstring preWant_, prePath_;
+    std::unique_ptr<Decoder> preDec_;
+    bool preInMem_ = false;
     DWORD managerTid_ = 0;
     HANDLE evQuit_ = nullptr, evTask_ = nullptr, evConsumed_ = nullptr, evFeedWake_ = nullptr;
     HANDLE evFlushed_ = nullptr, evTailDone_ = nullptr;

@@ -48,6 +48,12 @@
     <ClCompile Include="..\src\decode\dec_dsd.cpp">
       <Filter>src\decode</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\decode\dec_cue.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_dsd2pcm.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\engine\util.cpp">
       <Filter>src\engine</Filter>
     </ClCompile>

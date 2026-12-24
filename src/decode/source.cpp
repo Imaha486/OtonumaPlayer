@@ -2,6 +2,7 @@
 #include "decoder.h"
 #include <algorithm>
 #include <vector>
+#include <map>
 #include <cwchar>
 #include <cstring>
 
@@ -49,26 +50,38 @@ private:
     size_t bufPos_ = 0, bufLen_ = 0;
 };
 
+// メモリに読み込んだファイルの中身。同じファイルを複数の読み口で共有する
+// (CUE の各トラックが同じ BIN を指すとき、トラックごとに読み直さないため)。
+struct MemBlob {
+    uint8_t* mem = nullptr; uint64_t size = 0; bool locked = false;
+    FILETIME mtime = {};
+    ~MemBlob() {
+        if (!mem) return;
+        if (locked) VirtualUnlock(mem, (SIZE_T)size);
+        VirtualFree(mem, 0, MEM_RELEASE);
+    }
+};
+
 class MemSource : public ByteSource {
 public:
-    MemSource(uint8_t* mem, uint64_t size, bool locked) : mem_(mem), size_(size), locked_(locked) {}
-    ~MemSource() override {
-        if (locked_) VirtualUnlock(mem_, (SIZE_T)size_);
-        VirtualFree(mem_, 0, MEM_RELEASE);
-    }
+    explicit MemSource(std::shared_ptr<MemBlob> b) : b_(std::move(b)) {}
     size_t read(void* dst, size_t n) override {
-        uint64_t left = size_ - pos_;
+        uint64_t left = b_->size - pos_;
         if (n > left) n = (size_t)left;
-        memcpy(dst, mem_ + pos_, n); pos_ += n;
+        memcpy(dst, b_->mem + pos_, n); pos_ += n;
         return n;
     }
-    bool seek(uint64_t pos) override { if (pos > size_) return false; pos_ = pos; return true; }
+    bool seek(uint64_t pos) override { if (pos > b_->size) return false; pos_ = pos; return true; }
     uint64_t tell() const override { return pos_; }
-    uint64_t size() const override { return size_; }
+    uint64_t size() const override { return b_->size; }
     bool in_memory() const override { return true; }
 private:
-    uint8_t* mem_; uint64_t size_, pos_ = 0; bool locked_;
+    std::shared_ptr<MemBlob> b_;
+    uint64_t pos_ = 0;
 };
+
+SRWLOCK g_blobLock = SRWLOCK_INIT;
+std::map<std::wstring, std::weak_ptr<MemBlob>> g_blobs;
 } // namespace
 
 std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemory, bool lockMem,
@@ -80,6 +93,19 @@ std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemo
     GetFileSizeEx(h, &sz);
     uint64_t size = (uint64_t)sz.QuadPart;
     if (toMemory && size > 0 && size <= memLimit) {
+        FILETIME mt = {};
+        GetFileTime(h, nullptr, nullptr, &mt);
+        // すでに読み込み済みで、ファイルが変わっていなければそれを使う
+        AcquireSRWLockExclusive(&g_blobLock);
+        for (auto it = g_blobs.begin(); it != g_blobs.end();) { if (it->second.expired()) it = g_blobs.erase(it); else ++it; }
+        std::shared_ptr<MemBlob> blob;
+        auto f = g_blobs.find(path);
+        if (f != g_blobs.end()) blob = f->second.lock();
+        ReleaseSRWLockExclusive(&g_blobLock);
+        if (blob && blob->size == size && CompareFileTime(&blob->mtime, &mt) == 0) {
+            CloseHandle(h);
+            return std::unique_ptr<ByteSource>(new MemSource(blob));
+        }
         uint8_t* mem = (uint8_t*)VirtualAlloc(nullptr, (SIZE_T)size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         if (mem) {
             uint64_t done = 0; bool ok = true;
@@ -89,17 +115,21 @@ std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemo
                 done += got;
             }
             if (ok) {
-                bool locked = false;
+                blob = std::make_shared<MemBlob>();
+                blob->mem = mem; blob->size = size; blob->mtime = mt;
                 if (lockMem) {
                     SIZE_T mn = 0, mx = 0;
                     if (GetProcessWorkingSetSize(GetCurrentProcess(), &mn, &mx)) {
                         SIZE_T add = (SIZE_T)size + (16u << 20);
                         SetProcessWorkingSetSize(GetCurrentProcess(), mn + add, (mx > mn + add ? mx : mn + add) + add);
                     }
-                    locked = VirtualLock(mem, (SIZE_T)size) != 0;
+                    blob->locked = VirtualLock(mem, (SIZE_T)size) != 0;
                 }
                 CloseHandle(h);
-                return std::unique_ptr<ByteSource>(new MemSource(mem, size, locked));
+                AcquireSRWLockExclusive(&g_blobLock);
+                g_blobs[path] = blob;
+                ReleaseSRWLockExclusive(&g_blobLock);
+                return std::unique_ptr<ByteSource>(new MemSource(blob));
             }
             VirtualFree(mem, 0, MEM_RELEASE);
             LARGE_INTEGER z; z.QuadPart = 0; SetFilePointerEx(h, z, nullptr, FILE_BEGIN);

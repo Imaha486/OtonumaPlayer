@@ -87,6 +87,7 @@ void bs_enum_asio(std::vector<BsDeviceInfo>& out);
 
 BsBackend* bs_new_null();
 BsBackend* bs_new_wasapi();
+BsBackend* bs_new_wasapi_shared();
 BsBackend* bs_new_ks(int outType);
 BsBackend* bs_new_asio();
 

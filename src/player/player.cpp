@@ -19,10 +19,10 @@ typedef LONG (NTAPI *PFN_NtSetTimerResolution)(ULONG, BOOLEAN, PULONG);
 
 template <class T> static T clampv(T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
-void op_config_clamp(PlayerConfig& c) {
-    BsSettings& s = c.out;
+static void settings_clamp(BsSettings& s) {
     if (s.outType != BS_OUT_ASIO && s.outType != BS_OUT_WASAPI && s.outType != BS_OUT_KS_AUTO &&
-        s.outType != BS_OUT_KS_PACKET && s.outType != BS_OUT_KS_RT && s.outType != BS_OUT_NULL) s.outType = BS_OUT_WASAPI;
+        s.outType != BS_OUT_KS_PACKET && s.outType != BS_OUT_KS_RT && s.outType != BS_OUT_NULL &&
+        s.outType != BS_OUT_WASAPI_SHARED) s.outType = BS_OUT_WASAPI;
     if (!(s.pacerHz >= 1.0)) s.pacerHz = 1.0;
     if (s.pacerHz > 1000.0) s.pacerHz = 1000.0;
     if (!(s.prefillSec >= 0.1)) s.prefillSec = 0.1;
@@ -40,19 +40,43 @@ void op_config_clamp(PlayerConfig& c) {
     s.ksFallback = s.ksFallback ? 1 : 0;
     s.spinUs = clampv(s.spinUs, 0, 2000);
     s.asioFirstCh = clampv(s.asioFirstCh, 0, 254);
-    c.memPlay = c.memPlay ? 1 : 0;
-    c.dither = c.dither ? 1 : 0;
-    c.procPriority = clampv(c.procPriority, 0, 1);
-    c.decodeCore = clampv(c.decodeCore, -1, 63);
 }
 
-static std::wstring settings_device(const BsSettings& s) {
-    switch (s.outType) {
-    case BS_OUT_ASIO: return s.devAsio;
-    case BS_OUT_WASAPI: return s.devWasapi;
-    case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: return s.devKs;
+void op_config_clamp(PlayerConfig& c) {
+    for (int i = 0; i < 3; i++) {
+        DevPreset& d = c.dev[i];
+        settings_clamp(d.s);
+        d.enabled = (i == 0 || d.enabled) ? 1 : 0;
+        d.procPriority = clampv(d.procPriority, 0, 1);
+        d.decodeCore = clampv(d.decodeCore, -1, 63);
+        if (d.name.size() > 40) d.name.resize(40);
     }
-    return std::wstring();
+    c.memPlay = c.memPlay ? 1 : 0;
+    c.dither = c.dither ? 1 : 0;
+    c.cueGap = c.cueGap ? 1 : 0;
+}
+
+static std::wstring* device_field(BsSettings& s, int type) {
+    switch (type) {
+    case BS_OUT_ASIO: return &s.devAsio;
+    case BS_OUT_WASAPI: return &s.devWasapi;
+    case BS_OUT_WASAPI_SHARED: return &s.devShared;
+    case BS_OUT_KS_AUTO: case BS_OUT_KS_PACKET: case BS_OUT_KS_RT: return &s.devKs;
+    }
+    return nullptr;
+}
+static std::wstring settings_device(const BsSettings& s) {
+    BsSettings t = s;
+    std::wstring* f = device_field(t, s.outType);
+    return f ? *f : std::wstring();
+}
+// i 番目 (0 = 第1) のデバイスプリセットの設定。使わない設定になっていれば false。
+// 番号 3 は設定画面の「この設定で試す」用で、試している間はそれだけを使う。
+static const DevPreset& cfg_dev(const PlayerConfig& c, int i) { return i == 3 ? c.trialDev : c.dev[clampv(i, 0, 2)]; }
+static bool candidate_settings(const PlayerConfig& c, int i, BsSettings& out) {
+    if (c.trial ? i != 3 : (i == 3 || (i > 0 && !c.dev[i].enabled))) return false;
+    out = cfg_dev(c, i).s;
+    return true;
 }
 
 static inline uint32_t xorshift(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
@@ -96,7 +120,9 @@ bool Player::init(HWND owner) {
     evFlushed_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     evTailDone_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     hManager_ = CreateThread(nullptr, 0, s_manager, this, 0, &managerTid_);
+    evPreload_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     hFeeder_ = CreateThread(nullptr, 0, s_feeder, this, 0, nullptr);
+    hPreload_ = CreateThread(nullptr, 0, s_preload, this, 0, nullptr);
     return hManager_ && hFeeder_;
 }
 
@@ -108,6 +134,9 @@ void Player::shutdown() {
     WaitForSingleObject(hFeeder_, 5000);
     CloseHandle(hManager_); hManager_ = nullptr;
     CloseHandle(hFeeder_); hFeeder_ = nullptr;
+    if (hPreload_) { WaitForSingleObject(hPreload_, 10000); CloseHandle(hPreload_); hPreload_ = nullptr; }
+    preDec_.reset();
+    if (evPreload_) { CloseHandle(evPreload_); evPreload_ = nullptr; }
     m_apply_timer_res(BS_TIMER_OS);
     ring_.free_mem();
     for (HANDLE* h : { &evQuit_, &evTask_, &evConsumed_, &evFeedWake_, &evFlushed_, &evTailDone_ }) { CloseHandle(*h); *h = nullptr; }
@@ -208,10 +237,8 @@ void Player::m_apply_timer_res(int mode) {
     timerResApplied_ = mode;
 }
 
-bool Player::m_attach(std::wstring& err) {
+bool Player::m_attach(const BsSettings& s, std::wstring& err) {
     m_detach();
-    BsSettings s;
-    AcquireSRWLockShared(&cfgLock_); s = cfg_.out; ReleaseSRWLockShared(&cfgLock_);
     backend_.reset(bs_create_backend(s.outType));
     if (!backend_) { err = L"出力方式を作れません"; return false; }
     if (backend_->attach(settings_device(s), owner_, err)) { m_cache_backend(); return true; }
@@ -233,15 +260,25 @@ bool Player::m_attach(std::wstring& err) {
 
 void Player::m_detach() {
     if (backend_) { backend_->stop(); backend_->close(); backend_->detach(); backend_.reset(); }
-    streamOpen_ = false; outStarted_ = false;
+    streamOpen_ = false; outStarted_ = false; attachedCand_ = -1;
     m_cache_backend();
 }
 
-bool Player::m_open_backend(std::wstring& err) {
-    BsSettings s;
-    AcquireSRWLockShared(&cfgLock_); s = cfg_.out; ReleaseSRWLockShared(&cfgLock_);
+// DSD を PCM に変換して読むかどうかを切り替える (DSD をそのまま送れない出力先のとき on)
+void Player::m_set_convert(bool on) {
+    feed_lock();
+    if (dec_) {
+        if (on && dec_->info().dsd) dec_ = op_dsd_to_pcm(std::move(dec_));
+        else if (!on && dec_->info().converted) dec_ = op_dsd_unwrap(std::move(dec_));
+        if (dec_) src_ = dec_->info();
+    }
+    convertDsd_ = on;
+    feed_unlock();
+}
+
+bool Player::m_open_with(const BsSettings& s, std::wstring& err) {
     applied_ = s;
-    if (!backend_ && !m_attach(err)) return false;
+    if (!backend_ && !m_attach(s, err)) return false;
     BsOpenRequest rq;
     rq.hostRate = src_.rate; rq.dsd = src_.dsd; rq.dsdMode = s.dsdMode; rq.channels = 2; rq.s = &applied_;
     if (backend_->open(rq, this, fmt_, err)) return true;
@@ -263,17 +300,51 @@ bool Player::m_open_backend(std::wstring& err) {
     return false;
 }
 
+// 出力先を、設定の候補の上から順に試して、最初に開けたものを使う。
+// (USB-DAC がつながっていればそれ、なければ Bluetooth ヘッドセット、のような使い分け用)
+bool Player::m_open_backend(std::wstring& err) {
+    PlayerConfig cfg;
+    AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
+    const bool wasConvert = convertDsd_;
+    std::wstring errs;
+    int tried = 0;
+    for (int i = 0; i < 4; i++) {
+        BsSettings s;
+        if (!candidate_settings(cfg, i, s)) continue;
+        if (backend_ && attachedCand_ != i) m_detach();   // 下位の候補をつかんだままなら手放して、上から試し直す
+        m_set_convert(s.outType == BS_OUT_WASAPI_SHARED);
+        std::wstring e;
+        if (m_open_with(s, e)) { attachedCand_ = i; cShared_ = backend_->type() == BS_OUT_WASAPI_SHARED ? 1 : 0; return true; }
+        m_detach();
+        if (tried++) errs += L"\n";
+        wchar_t b[24]; swprintf(b, 24, L"第%d ", i + 1);
+        if (i == 3) errs += e;
+        else errs += std::wstring(b) + (cfg.dev[i].name.empty() ? std::wstring(bs_out_type_name(s.outType)) : cfg.dev[i].name) + L": " + e;
+    }
+    m_set_convert(wasConvert);
+    err = errs;
+    return false;
+}
+
 // posUnit: 曲内の開始位置 (PCM フレーム / DSD バイト)
 bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
     if (streamOpen_) m_stop_stream();
     if (!dec_) { err = L"ファイルが開かれていません"; return false; }
     PlayerConfig cfg;
     AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
-    prio_ = cfg.out.outPriority; core_ = cfg.out.cpuCore; rtLeadMs_ = cfg.out.rtLeadMs;
-    decodeCore_ = cfg.decodeCore;
-    tuneGen_.fetch_add(1);
 
+    // 出力先によって DSD を PCM に変換するかどうかが変わり、位置の単位も変わるので、秒に直してから引き継ぐ
+    const double upsIn = src_.units_per_sec();
+    const double posSec = upsIn > 0 ? (double)posUnit / upsIn : 0;
     if (!m_open_backend(err)) { m_cache_backend(); return false; }
+    posUnit = std::min((uint64_t)(posSec * src_.units_per_sec() + 0.5), src_.total);
+    {   // 開けたデバイスプリセットの調整値を反映する
+        const DevPreset& dp = cfg_dev(cfg, attachedCand_.load());
+        prio_ = applied_.outPriority; core_ = applied_.cpuCore; rtLeadMs_ = applied_.rtLeadMs;
+        decodeCore_ = dp.decodeCore;
+        tuneGen_.fetch_add(1);
+        SetPriorityClass(GetCurrentProcess(), dp.procPriority ? HIGH_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
+    }
 
     frameBytes_ = fmt_.frame_bytes();
     sampleBytes_ = (uint32_t)(fmt_.containerBits / 8);
@@ -342,6 +413,9 @@ bool Player::m_start_stream(uint64_t posUnit, std::wstring& err) {
     }
     outStarted_ = true;
     m_cache_backend();
+    std::wstring curPath;
+    feed_lock(); curPath = path_; feed_unlock();
+    request_preload(curPath);
     return true;
 }
 
@@ -385,21 +459,65 @@ static std::unique_ptr<Decoder> load_decoder(const std::wstring& path, const Pla
     MEMORYSTATUSEX ms; ms.dwLength = sizeof ms; ms.ullAvailPhys = 0;
     GlobalMemoryStatusEx(&ms);
     uint64_t limit = std::min<uint64_t>(ms.ullAvailPhys / 2, 8ull << 30);
-    auto src = op_open_source(path, cfg.memPlay != 0, cfg.out.memLock != 0, limit, err);
-    if (!src) return nullptr;
-    if (inMem) *inMem = src->in_memory();
-    return op_open_decoder(std::move(src), err);
+    return op_open_path(path, cfg.memPlay != 0, cfg.dev[0].s.memLock != 0, limit, cfg.cueGap != 0, inMem, err);
+}
+
+// ---- 次の曲の先読み ----
+// 曲が始まった時点で、その次の曲を別スレッドで開いておく。曲の変わり目ではそれを受け取るだけなので、
+// ファイルを開く時間 (メモリ再生なら丸ごと読み込む時間) が再生の切れ目にならない。
+void Player::request_preload(const std::wstring& cur) {
+    std::wstring next = nextProvider_ ? nextProvider_(cur) : std::wstring();
+    AcquireSRWLockExclusive(&preLock_);
+    preWant_ = next;
+    ReleaseSRWLockExclusive(&preLock_);
+    SetEvent(evPreload_);
+}
+
+DWORD Player::preload_loop() {
+    for (;;) {
+        HANDLE hs[2] = { evQuit_, evPreload_ };
+        if (WaitForMultipleObjects(2, hs, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) break;
+        std::wstring want;
+        std::unique_ptr<Decoder> old;
+        AcquireSRWLockExclusive(&preLock_);
+        want = preWant_;
+        bool have = preDec_ && prePath_ == want;
+        if (!have) { old = std::move(preDec_); prePath_.clear(); }
+        ReleaseSRWLockExclusive(&preLock_);
+        old.reset();
+        if (have || want.empty()) continue;
+        PlayerConfig cfg;
+        AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
+        std::wstring err; bool inMem = false;
+        auto d = load_decoder(want, cfg, &inMem, err);
+        AcquireSRWLockExclusive(&preLock_);
+        if (d && preWant_ == want) { preDec_ = std::move(d); prePath_ = want; preInMem_ = inMem; }
+        ReleaseSRWLockExclusive(&preLock_);
+    }
+    return 0;
+}
+
+// 先読み済みならそれを受け取り、なければその場で開く
+std::unique_ptr<Decoder> Player::take_or_load(const std::wstring& path, bool* inMem, std::wstring& err) {
+    std::unique_ptr<Decoder> d;
+    AcquireSRWLockExclusive(&preLock_);
+    if (preDec_ && prePath_ == path) { d = std::move(preDec_); prePath_.clear(); if (inMem) *inMem = preInMem_; }
+    ReleaseSRWLockExclusive(&preLock_);
+    if (d) { d->seek(0); return d; }
+    PlayerConfig cfg;
+    AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
+    return load_decoder(path, cfg, inMem, err);
 }
 
 void Player::m_open_file(const std::wstring& path, bool startPaused) {
     m_stop_stream();
     state_ = OPS_OPENING;
     clear_error();
-    PlayerConfig cfg;
-    AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
     std::wstring err; bool inMem = false;
-    auto d = load_decoder(path, cfg, &inMem, err);
+    auto d = take_or_load(path, &inMem, err);
+    d = op_dsd_unwrap(std::move(d));
     feed_lock();
+    convertDsd_ = false;
     dec_ = std::move(d);
     path_ = path;
     src_ = dec_ ? dec_->info() : SrcInfo();
@@ -435,6 +553,7 @@ uint64_t Player::cur_frame() {
         if (d) {
             feed_lock();
             feedActive_ = false;
+            if (convertDsd_) d = op_dsd_to_pcm(std::move(d));
             dec_ = std::move(d); path_ = sg.path; src_ = dec_->info(); serial_ = sg.serial;
             feed_unlock();
         }
@@ -463,6 +582,8 @@ void Player::m_resume() {
 void Player::m_stop() {
     if (streamOpen_) { cur_frame(); m_stop_stream(); }
     m_detach();
+    AcquireSRWLockExclusive(&preLock_); preWant_.clear(); ReleaseSRWLockExclusive(&preLock_);
+    SetEvent(evPreload_);   // 先読みしていた次の曲を手放す
     pausedFrame_ = 0;
     feed_lock();
     AcquireSRWLockExclusive(&segLock_);
@@ -533,12 +654,28 @@ void Player::m_seek(double sec) {
 void Player::set_config(const PlayerConfig& c, bool restartIfPlaying) {
     PlayerConfig n = c;
     op_config_clamp(n);
-    AcquireSRWLockExclusive(&cfgLock_); cfg_ = n; ReleaseSRWLockExclusive(&cfgLock_);
-    prio_ = n.out.outPriority; core_ = n.out.cpuCore; rtLeadMs_ = n.out.rtLeadMs;
-    decodeCore_ = n.decodeCore;
+    AcquireSRWLockExclusive(&cfgLock_); n.trial = cfg_.trial; n.trialDev = cfg_.trialDev; cfg_ = n; ReleaseSRWLockExclusive(&cfgLock_);
+    // 再生したまま反映できる項目 (優先度・コア・WaveRT 先行量) は、今鳴らしているプリセットの値をすぐ使う
+    const DevPreset& dp = cfg_dev(n, attachedCand_.load());
+    prio_ = dp.s.outPriority; core_ = dp.s.cpuCore; rtLeadMs_ = dp.s.rtLeadMs;
+    decodeCore_ = dp.decodeCore;
     tuneGen_.fetch_add(1);
-    SetPriorityClass(GetCurrentProcess(), n.procPriority ? HIGH_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
+    SetPriorityClass(GetCurrentProcess(), dp.procPriority ? HIGH_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS);
     if (restartIfPlaying) run_async([this] { m_restart(); });
+}
+
+void Player::set_trial(const DevPreset* d, bool restart) {
+    AcquireSRWLockExclusive(&cfgLock_);
+    cfg_.trial = d ? 1 : 0;
+    if (d) { cfg_.trialDev = *d; PlayerConfig tmp; tmp.dev[0] = *d; op_config_clamp(tmp); cfg_.trialDev = tmp.dev[0]; }
+    ReleaseSRWLockExclusive(&cfgLock_);
+    if (!restart) return;
+    run_async([this] {
+        // 再生中なら開き直す。止まっていても曲が開いてあれば、その位置から鳴らしてみる。
+        clear_error();
+        if (state_ == OPS_PLAYING) m_restart();
+        else { m_detach(); if (dec_) m_resume(); }
+    });
 }
 
 PlayerConfig Player::config() {
@@ -590,10 +727,17 @@ void Player::seek_rel(double deltaSec) {
 
 void Player::set_gain(double gain) { gain_.store(gain < 0 ? 0 : (gain > 1 ? 1 : gain)); }
 
-void Player::vendor_panel() {
-    run_async([this] {
+void Player::vendor_panel(int preset) {
+    run_async([this, preset] {
         std::wstring err;
-        if (!backend_ && !m_attach(err)) { set_error(err); return; }
+        const int want = clampv(preset, 0, 3);
+        if (state_ == OPS_PLAYING && attachedCand_ != want) { set_error(L"ほかのデバイスプリセットで再生中です。停止してから開いてください"); return; }
+        if (!backend_ || attachedCand_ != want) {
+            BsSettings s0;
+            AcquireSRWLockShared(&cfgLock_); s0 = cfg_dev(cfg_, want).s; ReleaseSRWLockShared(&cfgLock_);
+            if (!m_attach(s0, err)) { set_error(err); return; }
+            attachedCand_ = want;
+        }
         if (backend_->has_vendor_panel()) backend_->vendor_panel();
     });
 }
@@ -627,7 +771,8 @@ void Player::get_status(PlayerStatus& st) {
     st.streamOpen = open;
     st.fmt = fmt_;
     AcquireSRWLockShared(&cfgLock_);
-    st.outType = cfg_.out.outType; st.hzReq = cfg_.out.pacerHz;
+    st.preset = open ? attachedCand_.load() : -1;
+    { const BsSettings& as = cfg_dev(cfg_, attachedCand_.load()).s; st.outType = as.outType; st.hzReq = as.pacerHz; }
     ReleaseSRWLockShared(&cfgLock_);
     st.outResolved = cResolved_.load();
     st.chunkFrames = cChunk_.load();
@@ -646,7 +791,9 @@ void Player::get_status(PlayerStatus& st) {
     if (sg.info.dsd) st.bitPerfect = true;
     else {
         double g = gain_.load();
-        if (g != 1.0) st.bitNote = L"音量を下げている";
+        if (cShared_.load() && st.state == OPS_PLAYING) st.bitNote = sg.info.converted ? L"共有モード・DSD を PCM に変換" : L"共有モード (Windows のミキサー経由)";
+        else if (sg.info.converted) st.bitNote = L"DSD を PCM に変換";
+        else if (g != 1.0) st.bitNote = L"音量を下げている";
         else if (sg.reduced) st.bitNote = L"ビット深度を落としている";
         else if (sg.info.isFloat) st.bitNote = L"浮動小数を整数に変換";
         else if (sg.info.channels > 2) st.bitNote = L"先頭 2ch のみ出力";
@@ -714,13 +861,18 @@ bool Player::feed_next_track() {
     if (!nextProvider_) return false;
     std::wstring next = nextProvider_(path_);
     if (next.empty()) return false;
-    PlayerConfig cfg;
-    AcquireSRWLockShared(&cfgLock_); cfg = cfg_; ReleaseSRWLockShared(&cfgLock_);
     std::wstring err; bool inMem = false;
-    auto d = load_decoder(next, cfg, &inMem, err);
+    auto d = take_or_load(next, &inMem, err);
     if (!d) return false;
+    d = convertDsd_ ? op_dsd_to_pcm(std::move(d)) : op_dsd_unwrap(std::move(d));
     const SrcInfo& ni = d->info();
-    if (ni.dsd != src_.dsd || ni.rate != src_.rate) return false;
+    if (ni.dsd != src_.dsd || ni.rate != src_.rate) {
+        // レートが違う曲は出力を開き直す必要がある。開いたものは捨てずに取っておき、開き直しのときに使う。
+        AcquireSRWLockExclusive(&preLock_);
+        preDec_ = std::move(d); prePath_ = next; preWant_ = next; preInMem_ = inMem;
+        ReleaseSRWLockExclusive(&preLock_);
+        return false;
+    }
     uint64_t startOut;
     AcquireSRWLockExclusive(&segLock_);
     startOut = (segs_.empty() ? 0 : segs_.back().startOut) + segWritten_;
@@ -731,6 +883,7 @@ bool Player::feed_next_track() {
     ReleaseSRWLockExclusive(&segLock_);
     segWritten_ = 0;
     AcquireSRWLockExclusive(&infoLock_); cInMemory_ = inMem; ReleaseSRWLockExclusive(&infoLock_);
+    request_preload(path_);
     return true;
 }
 
