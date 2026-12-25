@@ -31,13 +31,13 @@ const UINT kCopyOpen = 0x4F50;   // WM_COPYDATA の識別子
 
 enum {
     IDM_OPEN = 100, IDM_OPENFOLDER, IDM_EXIT,
-    IDM_PLAYPAUSE, IDM_STOP, IDM_BACK, IDM_FWD, IDM_PREV, IDM_NEXT, IDM_VOLUP, IDM_VOLDOWN, IDM_MUTE, IDM_AUTONEXT,
+    IDM_PLAYPAUSE, IDM_STOP, IDM_BACK, IDM_FWD, IDM_PREV, IDM_NEXT, IDM_VOLUP, IDM_VOLDOWN, IDM_MUTE, IDM_END_0, IDM_END_1, IDM_END_2, IDM_END_3,
     IDM_DETAIL, IDM_TOPMOST,
     IDM_SETTINGS, IDM_VENDOR, IDM_ASSOC, IDM_UNASSOC,
     IDM_MANUAL, IDM_ABOUT, IDM_LANG_JA, IDM_LANG_EN
 };
 enum { BTN_PLAY, BTN_PAUSE, BTN_STOP, BTN_PREV, BTN_BACK, BTN_FWD, BTN_NEXT, BTN_COUNT };
-enum { HIT_NONE = -1, HIT_SEEK = 100, HIT_VOL, HIT_MUTE };
+enum { HIT_NONE = -1, HIT_SEEK = 100, HIT_VOL, HIT_MUTE, HIT_ENDMODE };
 
 HWND g_wnd = nullptr;
 HMENU g_menu = nullptr;
@@ -52,7 +52,7 @@ int g_wheelAcc = 0;
 uint32_t g_lastSerial = 0;
 std::wstring g_titlePath;
 
-struct Layout { RECT info, panel, seek, btn[BTN_COUNT], mute, vol, status; } g_lay;
+struct Layout { RECT info, panel, seek, btn[BTN_COUNT], mute, vol, status, endMode; } g_lay;
 
 // トラックリスト (複数の曲を開いたとき)。デコードスレッドからも次の曲を引くのでロックで守る。
 SRWLOCK g_plLock = SRWLOCK_INIT;
@@ -115,7 +115,7 @@ void set_volume(int v, bool show = true) {
 }
 
 // フォルダ内の対応ファイルを名前順 (エクスプローラーと同じ並び) に列挙して、前後のファイルを返す
-std::wstring neighbor_file(const std::wstring& path, int dir) {
+std::wstring neighbor_file(const std::wstring& path, int dir, bool wrap = false) {
     std::wstring d = dir_name(path);
     if (d.empty()) return std::wstring();
     std::vector<std::wstring> names;
@@ -132,7 +132,10 @@ std::wstring neighbor_file(const std::wstring& path, int dir) {
     for (size_t i = 0; i < names.size(); i++) {
         if (_wcsicmp(names[i].c_str(), me.c_str()) == 0) {
             long long j = (long long)i + dir;
-            if (j < 0 || j >= (long long)names.size()) return std::wstring();
+            if (j < 0 || j >= (long long)names.size()) {
+                if (!wrap) return std::wstring();
+                j = j < 0 ? (long long)names.size() - 1 : 0;   // 端まで来たら反対の端へ
+            }
             return d + L"\\" + names[(size_t)j];
         }
     }
@@ -228,13 +231,39 @@ std::wstring pl_at(int i) {
     return r;
 }
 
-// 前後の曲。トラックリストがあればその並び、なければ同じフォルダの名前順。
-std::wstring next_path(const std::wstring& cur, int dir) {
+// 前後の曲。トラックリストがあればその並び、なければ同じフォルダの名前順。wrap なら端で反対の端へ回る。
+std::wstring next_path(const std::wstring& cur, int dir, bool wrap = false) {
     if (list_mode()) {
-        int i = pl_index_of(cur);
-        return i < 0 ? std::wstring() : pl_at(i + dir);
+        int i = pl_index_of(cur), n = pl_count();
+        if (i < 0) return std::wstring();
+        int j = i + dir;
+        if (wrap && n > 0) j = (j % n + n) % n;
+        return pl_at(j);
     }
-    return neighbor_file(cur, dir);
+    return neighbor_file(cur, dir, wrap);
+}
+
+// 曲が終わったあとに自動で再生する曲 (「再生終了後の処理」の設定に従う)。空なら停止。
+// デコードスレッドからも呼ばれる (ギャップレスでつなぐ次の曲を決めるため)。
+std::wstring auto_next(const std::wstring& cur) {
+    switch (g_app.endMode) {
+    case 0: return next_path(cur, 1);          // 次の曲へ。アルバムの最後で停止
+    case 1: {                                  // 次の曲へ。最後まで行ったら 1 曲目から
+        std::wstring n = next_path(cur, 1, true);
+        return n.empty() ? cur : n;
+    }
+    case 2: return cur;                        // 今の曲を繰り返す
+    }
+    return std::wstring();                     // 停止
+}
+
+const wchar_t* end_mode_name(int m) {
+    switch (m) {
+    case 0: return TR(L"次の曲を続けて再生し、アルバムの最後で停止");
+    case 1: return TR(L"次の曲を続けて再生し、アルバムの最後で 1 曲目からループ");
+    case 2: return TR(L"現在の曲をループ再生");
+    }
+    return TR(L"再生を停止");
 }
 
 void fit_window_to_list(int count);
@@ -401,6 +430,7 @@ void do_layout() {
     int vw = S(70);
     L.vol = { rc.right - S(10) - vw, by + S(2), rc.right - S(10), by + bh - S(2) };
     L.mute = { L.vol.left - S(28), by, L.vol.left - S(4), by + bh };
+    L.endMode = { L.mute.left - S(30), by, L.mute.left - S(2), by + bh };
     y += hBtn;
     L.status = { rc.left, y, rc.right, rc.bottom };
 }
@@ -412,6 +442,7 @@ int hit_test(POINT pt) {
     RECT v = g_lay.vol; InflateRect(&v, S(4), S(4));
     if (PtInRect(&v, pt)) return HIT_VOL;
     if (PtInRect(&g_lay.mute, pt)) return HIT_MUTE;
+    if (PtInRect(&g_lay.endMode, pt)) return HIT_ENDMODE;
     return HIT_NONE;
 }
 
@@ -483,6 +514,51 @@ void draw_panel(HDC dc) {
     for (int i = 0; i < BTN_COUNT; i++) draw_button(dc, i, loaded || i == BTN_PLAY);
     RECT sep = { L.btn[BTN_PREV].left - S(6), L.btn[0].top + S(2), L.btn[BTN_PREV].left - S(4), L.btn[0].bottom - S(2) };
     DrawEdge(dc, &sep, EDGE_ETCHED, BF_LEFT);
+
+    // 再生終了後の処理のボタン (クリックで 4 つを順に切り替える)
+    {
+        RECT r = L.endMode;
+        const bool down = g_down == HIT_ENDMODE && g_hot == HIT_ENDMODE;
+        if (down) DrawEdge(dc, &r, BDR_SUNKENOUTER, BF_RECT);
+        else if (g_hot == HIT_ENDMODE) DrawEdge(dc, &r, BDR_RAISEDINNER, BF_RECT);
+        const COLORREF c = GetSysColor(COLOR_BTNTEXT);
+        const int cx = (r.left + r.right) / 2 + (down ? 1 : 0), cy = (r.top + r.bottom) / 2 + (down ? 1 : 0);
+        const int u = S(4), w = S(8), hh = S(5);
+        HPEN pen = CreatePen(PS_SOLID, std::max(1, S(1)), c);
+        HGDIOBJ op = SelectObject(dc, pen);
+        auto line = [&](int x0, int y0, int x1, int y1) { MoveToEx(dc, x0, y0, nullptr); LineTo(dc, x1, y1); };
+        auto head_r = [&](int x, int y) { POINT p[3] = { { x, y - u + 1 }, { x + u, y }, { x, y + u - 1 } }; poly(dc, p, 3, c); };
+        auto head_l = [&](int x, int y) { POINT p[3] = { { x, y - u + 1 }, { x - u, y }, { x, y + u - 1 } }; poly(dc, p, 3, c); };
+        auto loop = [&] {   // 上の辺が右向き、下の辺が左向きの、ぐるっと回る矢印
+            line(cx - w, cy - hh, cx + w - u, cy - hh); head_r(cx + w - u, cy - hh);
+            line(cx + w, cy - hh + u, cx + w, cy + hh + 1);
+            line(cx + w, cy + hh, cx - w + u, cy + hh); head_l(cx - w + u, cy + hh);
+            line(cx - w, cy + hh - u, cx - w, cy - hh - 1);
+        };
+        switch (g_app.endMode) {
+        case 0:   // → |  : 順に進んで、最後で止まる
+            line(cx - w, cy, cx + w - u - S(3), cy); head_r(cx + w - u - S(3), cy);
+            { RECT b = { cx + w - S(1), cy - hh, cx + w + S(1), cy + hh + 1 }; fill(dc, b, c); }
+            break;
+        case 1: loop(); break;
+        case 2: {   // ループの中に 1
+            loop();
+            // 字を使うと小さくつぶれるので、太めの四角で 1 を描く
+            RECT stem = { cx - S(1), cy - S(3), cx + S(1), cy + S(3) + 1 }; fill(dc, stem, c);
+            RECT flag = { cx - S(2), cy - S(2), cx - S(1), cy - S(1) }; fill(dc, flag, c);
+            break;
+        }
+        default: {   // ▶■ : 今の曲を鳴らして止まる
+            POINT p[3] = { { cx - w, cy - hh }, { cx - w + hh + 1, cy }, { cx - w, cy + hh } };
+            poly(dc, p, 3, c);
+            RECT b = { cx + S(1), cy - hh + 1, cx + w, cy + hh };
+            fill(dc, b, c);
+            break;
+        }
+        }
+        SelectObject(dc, op);
+        DeleteObject(pen);
+    }
 
     // 音量 (スピーカーの絵 + くさび形)
     {
@@ -761,7 +837,7 @@ void update_title() {
 }
 
 void update_menu() {
-    CheckMenuItem(g_menu, IDM_AUTONEXT, g_app.autoNext ? MF_CHECKED : MF_UNCHECKED);
+    CheckMenuRadioItem(g_menu, IDM_END_0, IDM_END_3, IDM_END_0 + g_app.endMode, MF_BYCOMMAND);
     CheckMenuItem(g_menu, IDM_DETAIL, g_app.detail ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_TOPMOST, g_app.topMost ? MF_CHECKED : MF_UNCHECKED);
     CheckMenuItem(g_menu, IDM_MUTE, g_app.mute ? MF_CHECKED : MF_UNCHECKED);
@@ -772,12 +848,19 @@ void update_menu() {
 
 void go_neighbor(int dir) {
     if (g_st.path.empty()) return;
-    std::wstring n = next_path(g_st.path, dir);
+    std::wstring n = next_path(g_st.path, dir, g_app.endMode == 1);   // アルバムをループする設定なら、手動の曲送りも端で回る
     if (!n.empty()) play_path(n);
     else osd(dir > 0 ? TR(L"最後の曲です") : TR(L"最初の曲です"));
 }
 
 HMENU build_menu();
+
+// 再生終了後の処理を切り替える。先読みしてある「次の曲」は設定が変わると合わなくなるので、選び直させる。
+void set_end_mode(int m) {
+    g_app.endMode = m < 0 || m > 3 ? 0 : m;
+    g_player.refresh_next();
+    osd(end_mode_name(g_app.endMode));
+}
 
 void command(int id) {
     switch (id) {
@@ -804,7 +887,9 @@ void command(int id) {
     case IDM_VOLUP: set_volume(g_app.volume + 5); break;
     case IDM_VOLDOWN: set_volume(g_app.volume - 5); break;
     case IDM_MUTE: g_app.mute = !g_app.mute; apply_volume(true); break;
-    case IDM_AUTONEXT: g_app.autoNext = !g_app.autoNext; break;
+    case IDM_END_0: case IDM_END_1: case IDM_END_2: case IDM_END_3:
+        set_end_mode(id - IDM_END_0);
+        break;
     case IDM_DETAIL: g_app.detail = !g_app.detail; break;
     case IDM_TOPMOST:
         g_app.topMost = !g_app.topMost;
@@ -871,7 +956,7 @@ void tick() {
     g_player.get_status(g_st);
     if (g_st.ended) {
         // 最後まで鳴らし終えた。連続再生なら次のファイルへ、なければ停止して先頭に戻す。
-        std::wstring n = g_app.autoNext ? next_path(g_st.path, 1) : std::wstring();
+        std::wstring n = auto_next(g_st.path);
         if (!n.empty()) play_path(n); else g_player.stop();
     }
     if (g_st.trackSerial != g_lastSerial) {
@@ -904,7 +989,12 @@ HMENU build_menu() {
     AppendMenuW(p, MF_STRING, IDM_VOLDOWN, TR(L"音量を下げる(&D)\t↓"));
     AppendMenuW(p, MF_STRING, IDM_MUTE, TR(L"ミュート(&M)\tCtrl+M"));
     AppendMenuW(p, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(p, MF_STRING, IDM_AUTONEXT, TR(L"次の曲を続けて再生(&C)"));
+    HMENU em = CreatePopupMenu();
+    AppendMenuW(em, MF_STRING, IDM_END_0, TR(L"次の曲を続けて再生し、アルバムの最後で停止(&1)"));
+    AppendMenuW(em, MF_STRING, IDM_END_1, TR(L"次の曲を続けて再生し、アルバムの最後で 1 曲目からループ(&2)"));
+    AppendMenuW(em, MF_STRING, IDM_END_2, TR(L"現在の曲をループ再生(&3)"));
+    AppendMenuW(em, MF_STRING, IDM_END_3, TR(L"再生を停止(&4)"));
+    AppendMenuW(p, MF_POPUP, (UINT_PTR)em, TR(L"再生終了後の処理(&E)"));
     AppendMenuW(bar, MF_POPUP, (UINT_PTR)p, TR(L"再生(&P)"));
     HMENU v = CreatePopupMenu();
     AppendMenuW(v, MF_STRING, IDM_DETAIL, TR(L"詳細情報(&D)\tCtrl+I"));
@@ -953,7 +1043,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_SIZE: do_layout(); InvalidateRect(h, nullptr, FALSE); return 0;
     case WM_GETMINMAXINFO: {
         MINMAXINFO* mi = (MINMAXINFO*)l;
-        mi->ptMinTrackSize.x = S(330); mi->ptMinTrackSize.y = S(150);
+        mi->ptMinTrackSize.x = S(360); mi->ptMinTrackSize.y = S(150);
         return 0;
     }
     case WM_DPICHANGED: {
@@ -1049,7 +1139,10 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_dragSeek) g_dragPos = seek_pos_from_x(pt.x);
         else if (g_dragVol) set_volume(vol_from_x(pt.x));
         int hit = hit_test(pt);
-        if (hit != g_hot || g_dragSeek || g_dragVol) { g_hot = hit; InvalidateRect(h, &g_lay.panel, FALSE); }
+        if (hit != g_hot || g_dragSeek || g_dragVol) {
+            if (hit == HIT_ENDMODE && g_hot != HIT_ENDMODE) osd(end_mode_name(g_app.endMode));   // 絵だけではわかりにくいので、乗せたら説明を出す
+            g_hot = hit; InvalidateRect(h, &g_lay.panel, FALSE);
+        }
         int row = (g_dragSeek || g_dragVol) ? -1 : row_from_point(pt);
         if (row != g_plHover) { g_plHover = row; InvalidateRect(h, &g_lay.info, FALSE); }
         TRACKMOUSEEVENT te = { sizeof te, TME_LEAVE, h, 0 };
@@ -1074,6 +1167,7 @@ LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (wasVol) {}
         else if (down == hit && hit >= 0 && hit < BTN_COUNT) button_click(hit);
         else if (down == hit && hit == HIT_MUTE) command(IDM_MUTE);
+        else if (down == hit && hit == HIT_ENDMODE) { set_end_mode((g_app.endMode + 1) % 4); update_menu(); }
         InvalidateRect(h, &g_lay.panel, FALSE);
         return 0;
     }
@@ -1287,7 +1381,9 @@ void app_load_settings() {
     op_config_clamp(c);
     g_app.volume = ini_int(L"Volume", 100);
     if (g_app.volume < 0 || g_app.volume > 100) g_app.volume = 100;
-    g_app.autoNext = ini_int(L"AutoNext", 1) != 0;
+    // v1.3.0 までの「次の曲を続けて再生」のオン/オフを引き継ぐ (オフ = 停止)
+    g_app.endMode = ini_int(L"EndMode", ini_int(L"AutoNext", 1) != 0 ? 0 : 3);
+    if (g_app.endMode < 0 || g_app.endMode > 3) g_app.endMode = 0;
     g_app.topMost = ini_int(L"TopMost", 0) != 0;
     g_app.detail = ini_int(L"Detail", 1) != 0;
     g_app.winX = ini_int(L"WinX", CW_USEDEFAULT); g_app.winY = ini_int(L"WinY", CW_USEDEFAULT);
@@ -1308,7 +1404,7 @@ void app_save_settings() {
     put_int(L"MemPlay", c.memPlay); put_int(L"Dither", c.dither); put_int(L"CueGap", c.cueGap);
     put_str_s(kSec, L"Lang", g_app.lang == OP_LANG_EN ? L"en" : L"ja");
     put_int(L"Volume", g_app.volume);
-    put_int(L"AutoNext", g_app.autoNext); put_int(L"TopMost", g_app.topMost); put_int(L"Detail", g_app.detail);
+    put_int(L"EndMode", g_app.endMode); put_int(L"AutoNext", g_app.endMode != 3); put_int(L"TopMost", g_app.topMost); put_int(L"Detail", g_app.detail);
     put_int(L"WinX", g_app.winX); put_int(L"WinY", g_app.winY); put_int(L"WinW", g_app.winW); put_int(L"WinH", g_app.winH);
 }
 namespace {
@@ -1444,7 +1540,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, LPWSTR, int show) {
     g_player.init(hwnd);
     g_player.set_config(g_app.cfg, false);
     g_player.set_gain(volume_gain());
-    g_player.set_next_provider([](const std::wstring& cur) { return g_app.autoNext ? next_path(cur, 1) : std::wstring(); });
+    g_player.set_next_provider([](const std::wstring& cur) { return auto_next(cur); });
     do_layout();
     if (!args.empty()) open_items(args, false);   // ウインドウを出す前に再生の準備を始める
 

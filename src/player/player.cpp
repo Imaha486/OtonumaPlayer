@@ -743,6 +743,21 @@ void Player::vendor_panel(int preset) {
     });
 }
 
+void Player::refresh_next() {
+    run_async([this] {
+        std::wstring cur;
+        feed_lock();
+        cur = path_;
+        // すでに曲の最後まで読み終えて「次は無い」と決めていたら、もう一度次の曲を探させる
+        // (まだリングに残りがあるうちなら、設定の変更がこの曲の終わりに間に合う)
+        const bool retry = feedActive_ && decEof_ && padAfterEof_.load() == 0 && !ended_.load();
+        if (retry) { decEof_ = false; feedEof_ = false; }
+        feed_unlock();
+        if (!cur.empty()) request_preload(cur);
+        SetEvent(evFeedWake_);
+    });
+}
+
 void Player::request_reopen() {
     run_async([this] {
         int64_t now = bs_qpc();

@@ -88,6 +88,8 @@ public:
     void seek_rel(double deltaSec);
     void set_gain(double gain);       // 1.0 = そのまま (ビットパーフェクト)
     void vendor_panel(int preset);
+    // 「次に再生する曲」の決まりが変わったとき (再生終了後の処理の変更など) に呼ぶ。先読みをやり直す。
+    void refresh_next();
     // 設定画面での試し鳴らし。d を渡すとその設定だけで鳴らし、nullptr で通常 (第1から順に試す) に戻す。
     void set_trial(const DevPreset* d, bool restart);
 

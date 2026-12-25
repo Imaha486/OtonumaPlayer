@@ -9,7 +9,7 @@
 #include <string>
 
 #define OP_APP_NAME_W     L"OtonumaPlayer"
-#define OP_VERSION_STR_W  L"1.3.0"
+#define OP_VERSION_STR_W  L"1.3.1"
 
 // ---- 出力方式 ----
 enum BsOutType {

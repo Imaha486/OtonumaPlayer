@@ -22,6 +22,7 @@ The interface is available in Japanese and English. The player asks on first run
 - Adjustable hand-off rate (1 to 1000 Hz), drive mode, read-ahead buffer, thread priority, CPU core pinning, timer resolution, memory play and more
 - Opening a folder or several files shows a track list (double-click to play)
 - Gapless playback (the next track is opened ahead; same-rate tracks join without a single sample of gap)
+- Choice of end-of-track behaviour (stop after the last track / loop the album / repeat one track / stop), switchable with one button
 - CUE sheets (BIN+CUE, WAV/FLAC+CUE) with pregaps reproduced
 - No installation, single EXE. Settings live in `OtonumaPlayer.ini` next to the EXE
 

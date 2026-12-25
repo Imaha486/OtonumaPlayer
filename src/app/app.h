@@ -7,7 +7,7 @@ struct AppState {
     PlayerConfig cfg;
     int volume = 100;        // 0〜100 (100 = そのまま)
     bool mute = false;
-    bool autoNext = true;    // フォルダ内の次の曲を続けて再生
+    int endMode = 0;         // 再生終了後の処理: 0=次の曲へ・最後で停止 1=次の曲へ・最後から先頭へループ 2=今の曲をループ 3=停止
     bool topMost = false;
     bool detail = true;      // 詳細情報を表示
     int lang = 0;            // 0 = 日本語, 1 = English

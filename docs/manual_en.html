@@ -29,7 +29,7 @@
 <body>
 <main>
 <h1>OtonumaPlayer Manual</h1>
-<p class="lead">Version 1.3.0 / A plain audio player that plays FLAC and DSD the moment you double-click</p>
+<p class="lead">Version 1.3.1 / A plain audio player that plays FLAC and DSD the moment you double-click</p>
 
 <nav>
 <ul>
@@ -83,6 +83,7 @@
   <tr><td>Jump to a position</td><td><kbd>Home</kbd> for the start</td><td>Click (jumps at once) or drag the seek bar</td></tr>
   <tr><td>Volume up / down</td><td><kbd>Up</kbd> / <kbd>Down</kbd> (5% steps)</td><td>Wheel, the wedge at the lower right</td></tr>
   <tr><td>Mute</td><td><kbd>Ctrl</kbd>+<kbd>M</kbd></td><td>Speaker icon</td></tr>
+  <tr><td>Change what happens at the end of a track</td><td>(menu: Playback &gt; At End of Track)</td><td>Button to the left of the speaker icon (each click moves to the next choice)</td></tr>
   <tr><td>Previous / next file</td><td><kbd>PageUp</kbd> / <kbd>PageDown</kbd></td><td>Previous / next buttons</td></tr>
   <tr><td>Open files</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd> (multiple selection allowed)</td><td>Drop files or a folder on the window</td></tr>
   <tr><td>Play a track in the list</td><td><kbd>Enter</kbd> (selected track)</td><td>Double-click a row</td></tr>
@@ -105,8 +106,19 @@
 <p>Files are sorted by name the way Explorer does (numbers compared as numbers); within a folder, files come first and subfolders after. <b>Click a row to select it, double-click to play it.</b> <kbd>Enter</kbd> also plays the selected track. The playing track is shown in bold yellow with a play mark. When the list does not fit, the wheel scrolls it while the pointer is over the list (elsewhere the wheel is volume). If only a few rows would be visible, the window grows taller when the list is opened.</p>
 <p>While a list exists, "Previous / next file" and the automatic advance at the end of a track follow the list. With a single track open there is no list; clicking the black area is play / pause, and "Previous / next file" moves to the neighbouring files in the same folder.</p>
 
+<h3 id="endmode">What happens at the end of a track</h3>
+<p><b>Playback &gt; At End of Track</b> offers four choices. The <b>button to the left of the speaker icon</b> does the same: each click moves 1 &rarr; 2 &rarr; 3 &rarr; 4 &rarr; 1, and its picture shows the current choice (hover over it to see the description in the status line).</p>
+<table>
+  <tr><th>Icon</th><th>Choice</th><th>Behaviour</th></tr>
+  <tr><td>&rarr;|</td><td>1. Continue to next track, stop after the last (default)</td><td>Plays through the list (or folder) in order and stops when the last track ends.</td></tr>
+  <tr><td>Loop arrows</td><td>2. Continue to next track, loop back to the first</td><td>After the last track, starts again from the first and repeats until stopped. While this is selected, "Previous / next file" also wraps around at either end.</td></tr>
+  <tr><td>Loop arrows with 1</td><td>3. Repeat the current track</td><td>Repeats only the current track.</td></tr>
+  <tr><td>Play + stop</td><td>4. Stop</td><td>Stops when the current track ends, without moving on.</td></tr>
+</table>
+<p>"The album" is the track list when one is shown, or, with a single track open, the files in the same folder in name order. A change made during playback takes effect at the end of the track that is playing. The choice is saved as <code>EndMode</code> (0 to 3) in the INI.</p>
+
 <h3 id="gapless">Gapless playback</h3>
-<p>With <b>Playback &gt; Continue to Next Track</b> checked (the default), playback moves on automatically when a track ends. If the next track has the same sample rate, the two are joined without a single sample of gap.</p>
+<p>When playback moves on automatically at the end of a track (choices 1 to 3 above) and the next track has the same sample rate, the two are joined without a single sample of gap.</p>
 <ol>
   <li>When a track starts playing, <b>the next one is opened in the background</b> (with memory play on, the whole file is read in as well).</li>
   <li>When the current track's data has been read to the end, the output to the DAC stays open and the next track's data is appended to the same buffer. To the DAC it is one unbroken stream.</li>
