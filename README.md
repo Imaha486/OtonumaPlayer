@@ -12,7 +12,7 @@
 
 ## 特徴
 
-- 対応形式: FLAC / WAV / DSF / DFF (非圧縮) / CUE シート
+- 対応形式: FLAC / WAV / DSF / DFF (非圧縮) / MP3 / M4A (AAC・Apple Lossless) / Ogg Vorbis / CUE シート / プレイリスト (M3U・M3U8・PLS・WPL・ZPL・XSPF・ASX・WAX)
 - 出力方式: WASAPI 排他 / Kernel Streaming (パケット・WaveRT) / ASIO (ネイティブ DSD・DoP)
 - Bluetooth ヘッドセットなど排他で開けない機器は WASAPI 共有 (Windows のミキサー経由) で再生
 - デバイスプリセット: 出力先と調整値の組を 3 つまで登録し、つながっている機器に合わせて自動で使い分け
@@ -54,13 +54,13 @@ cmake --build build --config Release
 ## 構成
 
 ```
-src/app      ウインドウ・操作・設定ダイアログ
+src/app      ウインドウ・操作・設定ダイアログ・プレイリストファイルの読み取り
 src/player   再生エンジン (デコード → リングバッファ → 出力)
-src/decode   FLAC (dr_flac) / WAV / DSF / DFF / CUE の読み取り
+src/decode   FLAC (dr_flac) / WAV / DSF / DFF / MP3 (dr_mp3) / Ogg Vorbis (stb_vorbis) / M4A (Media Foundation) / CUE の読み取り
 src/backend  出力 (WASAPI 排他 / KS / ASIO)。OtonumaASIO と共通
 src/engine   リングバッファ・タイマーなどの小物
 ```
 
 ## ライセンス
 
-MIT License。FLAC の読み取りには [dr_flac](https://github.com/mackron/dr_libs) (David Reid、public domain / MIT-0) を使っています。ASIO のインターフェース定義は Steinberg SDK を使わない自前のものです。ASIO は Steinberg Media Technologies GmbH の商標です。
+MIT License。FLAC と MP3 の読み取りには [dr_flac / dr_mp3](https://github.com/mackron/dr_libs) (David Reid、public domain / MIT-0)、Ogg Vorbis の読み取りには [stb_vorbis](https://github.com/nothings/stb) (Sean Barrett、public domain / MIT) を使っています。M4A (AAC / Apple Lossless) は、デコーダーを同梱せず Windows 標準の Media Foundation を呼び出して読みます。ASIO のインターフェース定義は Steinberg SDK を使わない自前のものです。ASIO は Steinberg Media Technologies GmbH の商標です。

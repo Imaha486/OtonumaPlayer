@@ -14,7 +14,7 @@ The interface is available in Japanese and English. The player asks on first run
 
 ## Features
 
-- Formats: FLAC / WAV / DSF / DFF (uncompressed) / CUE sheets
+- Formats: FLAC / WAV / DSF / DFF (uncompressed) / MP3 / M4A (AAC, Apple Lossless) / Ogg Vorbis / CUE sheets / playlists (M3U, M3U8, PLS, WPL, ZPL, XSPF, ASX, WAX)
 - Output: WASAPI exclusive / Kernel Streaming (packet, WaveRT) / ASIO (native DSD, DoP)
 - Devices that cannot be opened exclusively, such as Bluetooth headsets, play through WASAPI shared mode (the Windows mixer)
 - Device presets: register up to three output-plus-tuning sets; the player uses whichever device is connected
@@ -67,4 +67,4 @@ cmake --build build --config Release
 
 ## License
 
-MIT License. FLAC decoding uses [dr_flac](https://github.com/mackron/dr_libs) (David Reid, public domain / MIT-0). The ASIO interface definitions are written from scratch without the Steinberg SDK. ASIO is a trademark of Steinberg Media Technologies GmbH.
+MIT License. FLAC and MP3 decoding use [dr_flac / dr_mp3](https://github.com/mackron/dr_libs) (David Reid, public domain / MIT-0); Ogg Vorbis decoding uses [stb_vorbis](https://github.com/nothings/stb) (Sean Barrett, public domain / MIT). M4A (AAC / Apple Lossless) is decoded by calling Media Foundation, which ships with Windows; no AAC decoder is bundled. The ASIO interface definitions are written from scratch without the Steinberg SDK. ASIO is a trademark of Steinberg Media Technologies GmbH.

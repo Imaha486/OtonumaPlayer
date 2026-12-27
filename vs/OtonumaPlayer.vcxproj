@@ -59,7 +59,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>ksuser.lib;setupapi.lib;avrt.lib;ole32.lib;oleaut32.lib;uuid.lib;winmm.lib;shell32.lib;shlwapi.lib;advapi32.lib;user32.lib;comctl32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ksuser.lib;setupapi.lib;avrt.lib;ole32.lib;oleaut32.lib;uuid.lib;winmm.lib;shell32.lib;shlwapi.lib;advapi32.lib;user32.lib;comctl32.lib;gdi32.lib;comdlg32.lib;mfuuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -79,13 +79,14 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>ksuser.lib;setupapi.lib;avrt.lib;ole32.lib;oleaut32.lib;uuid.lib;winmm.lib;shell32.lib;shlwapi.lib;advapi32.lib;user32.lib;comctl32.lib;gdi32.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>ksuser.lib;setupapi.lib;avrt.lib;ole32.lib;oleaut32.lib;uuid.lib;winmm.lib;shell32.lib;shlwapi.lib;advapi32.lib;user32.lib;comctl32.lib;gdi32.lib;comdlg32.lib;mfuuid.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="..\src\app\main.cpp" />
+    <ClCompile Include="..\src\app\playlist.cpp" />
     <ClCompile Include="..\src\app\settings_dlg.cpp" />
     <ClCompile Include="..\src\player\player.cpp" />
     <ClCompile Include="..\src\decode\source.cpp" />
@@ -94,6 +95,9 @@
     <ClCompile Include="..\src\decode\dec_dsd.cpp" />
     <ClCompile Include="..\src\decode\dec_cue.cpp" />
     <ClCompile Include="..\src\decode\dec_dsd2pcm.cpp" />
+    <ClCompile Include="..\src\decode\dec_mp3.cpp" />
+    <ClCompile Include="..\src\decode\dec_vorbis.cpp" />
+    <ClCompile Include="..\src\decode\dec_mf.cpp" />
     <ClCompile Include="..\src\engine\util.cpp" />
     <ClCompile Include="..\src\common\lang.cpp" />
     <ClCompile Include="..\src\backend\backend_common.cpp" />
@@ -104,9 +108,12 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\app\app.h" />
+    <ClInclude Include="..\src\app\playlist.h" />
     <ClInclude Include="..\src\player\player.h" />
     <ClInclude Include="..\src\decode\decoder.h" />
     <ClInclude Include="..\src\decode\dr_flac.h" />
+    <ClInclude Include="..\src\decode\dr_mp3.h" />
+    <None Include="..\src\decode\stb_vorbis.c" />
     <ClInclude Include="..\src\engine\ring.h" />
     <ClInclude Include="..\src\engine\util.h" />
     <ClInclude Include="..\src\backend\backend.h" />

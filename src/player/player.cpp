@@ -238,16 +238,46 @@ void Player::m_apply_timer_res(int mode) {
     timerResApplied_ = mode;
 }
 
+// KS で開けなかったときの切り替え先 (WASAPI 排他) を決める。切り替えてよいのは「同じ機器」だけ。
+// 既定の出力デバイスへ勝手に流すと、機器がつながっていないときに別の機器 (内蔵スピーカーなど) を排他でつかんでしまい、
+// 次のデバイスプリセットへ進めなくなる。
+//   ksName: つかめていた KS デバイスの表示名 (つかめなかったときは空)
+static bool ks_fallback_target(const BsSettings& s, const std::wstring& ksName, std::wstring& idOut) {
+    if (!s.devWasapi.empty()) { idOut = s.devWasapi; return true; }   // 設定で切り替え先が決められている
+    if (ksName.empty()) {
+        // KS デバイスそのものが見つからない。機器を名指ししているなら「つながっていない」ので切り替えない。
+        // 名指ししていない (最初に見つかった KS 出力) ときだけ、既定の出力デバイスを使う。
+        if (!s.devKs.empty()) return false;
+        idOut.clear();
+        return true;
+    }
+    std::wstring key = ksName;
+    size_t rt = key.find(L" [WaveRT]");
+    if (rt != std::wstring::npos) key.resize(rt);
+    if (!key.empty()) CharLowerBuffW(&key[0], (DWORD)key.size());
+    std::vector<BsDeviceInfo> list;
+    bs_enum_wasapi(list);
+    for (auto& d : list) {
+        if (d.id.empty() || key.empty()) continue;
+        std::wstring n = d.name;
+        if (!n.empty()) CharLowerBuffW(&n[0], (DWORD)n.size());
+        if (n.find(key) != std::wstring::npos) { idOut = d.id; return true; }   // 例: 「スピーカー (SMSL USB AUDIO)」に「SMSL USB AUDIO」が含まれる
+    }
+    if (s.devKs.empty()) { idOut.clear(); return true; }
+    return false;
+}
+
 bool Player::m_attach(const BsSettings& s, std::wstring& err) {
     m_detach();
     backend_.reset(bs_create_backend(s.outType));
     if (!backend_) { err = TR(L"出力方式を作れません"); return false; }
     if (backend_->attach(settings_device(s), owner_, err)) { m_cache_backend(); return true; }
     bool isKs = s.outType == BS_OUT_KS_AUTO || s.outType == BS_OUT_KS_PACKET || s.outType == BS_OUT_KS_RT;
-    if (isKs && s.ksFallback) {
+    std::wstring fbId;
+    if (isKs && s.ksFallback && ks_fallback_target(s, std::wstring(), fbId)) {
         std::wstring e2;
         backend_.reset(bs_new_wasapi());
-        if (backend_->attach(s.devWasapi, owner_, e2)) {
+        if (backend_->attach(fbId, owner_, e2)) {
             set_error(TR(L"KS のデバイスを開けないため WASAPI 排他に切り替えました: ") + err);
             err.clear();
             m_cache_backend();
@@ -286,11 +316,12 @@ bool Player::m_open_with(const BsSettings& s, std::wstring& err) {
 
     int t = backend_->type();
     bool isKs = t == BS_OUT_KS_AUTO || t == BS_OUT_KS_PACKET || t == BS_OUT_KS_RT;
-    if (isKs && s.ksFallback) {
+    std::wstring fbId;
+    if (isKs && s.ksFallback && ks_fallback_target(s, backend_->device_name(), fbId)) {
         std::wstring e2, ksErr = err;
         backend_->detach();
         backend_.reset(bs_new_wasapi());
-        if (backend_->attach(s.devWasapi, owner_, e2) && backend_->open(rq, this, fmt_, e2)) {
+        if (backend_->attach(fbId, owner_, e2) && backend_->open(rq, this, fmt_, e2)) {
             set_error(TR(L"KS で開けないため WASAPI 排他に切り替えました: ") + ksErr);
             err.clear();
             return true;

@@ -141,15 +141,33 @@ std::unique_ptr<ByteSource> op_open_source(const std::wstring& path, bool toMemo
 
 std::unique_ptr<Decoder> op_open_decoder(std::unique_ptr<ByteSource> src, std::wstring& err) {
     if (!src) return nullptr;
-    uint8_t head[12] = {0};
-    size_t n = src->read(head, 12);
+    uint8_t head[64] = {0};
+    size_t n = src->read(head, sizeof head);
     src->seek(0);
     Decoder* d = nullptr;
     if (n >= 12 && !memcmp(head, "DSD ", 4)) d = op_new_dsf(src, err);
     else if (n >= 12 && !memcmp(head, "FRM8", 4)) d = op_new_dff(src, err);
     else if (n >= 12 && (!memcmp(head, "RIFF", 4) || !memcmp(head, "RF64", 4)) && !memcmp(head + 8, "WAVE", 4)) d = op_new_wav(src, err);
-    else if (n >= 4 && (!memcmp(head, "fLaC", 4) || !memcmp(head, "ID3", 3) || !memcmp(head, "OggS", 4))) d = op_new_flac(src, err);
-    else err = TR(L"対応していない形式です (FLAC / WAV / DSF / DFF に対応)");
+    else if (n >= 4 && !memcmp(head, "fLaC", 4)) d = op_new_flac(src, err);
+    else if (n >= 12 && !memcmp(head + 4, "ftyp", 4)) d = op_new_m4a(src, err);
+    else if (n >= 36 && !memcmp(head, "OggS", 4)) {
+        // Ogg は入れ物なので、最初のページの中身で見分ける (27 バイトのページヘッダ + 区切り表のあと)
+        const size_t body = 27 + (size_t)head[26];
+        if (body + 8 <= n && !memcmp(head + body, "\x01vorbis", 7)) d = op_new_vorbis(src, err);
+        else if (body + 5 <= n && !memcmp(head + body, "\x7f" "FLAC", 5)) d = op_new_flac(src, err);
+        else if (body + 8 <= n && !memcmp(head + body, "OpusHead", 8)) err = TR(L"Ogg の中身が Opus です (Ogg は Vorbis と FLAC に対応)");
+        else err = TR(L"対応していない Ogg です (Ogg は Vorbis と FLAC に対応)");
+    }
+    else if (n >= 10 && !memcmp(head, "ID3", 3)) {
+        // ID3 タグつき: タグのあとが FLAC なら FLAC、そうでなければ MP3
+        const uint64_t tag = 10 + (((uint64_t)head[6] & 0x7F) << 21 | ((uint64_t)head[7] & 0x7F) << 14 | ((uint64_t)head[8] & 0x7F) << 7 | ((uint64_t)head[9] & 0x7F));
+        uint8_t m[4] = {0};
+        bool flac = src->seek(tag) && src->read(m, 4) == 4 && !memcmp(m, "fLaC", 4);
+        src->seek(0);
+        d = flac ? op_new_flac(src, err) : op_new_mp3(src, err);
+    }
+    else if (n >= 4 && head[0] == 0xFF && (head[1] & 0xE0) == 0xE0 && (head[1] & 0x06) != 0 && (head[2] & 0xF0) != 0xF0) d = op_new_mp3(src, err);   // タグなしの MP3 (フレームの同期語で始まる)
+    else err = TR(L"対応していない形式です (FLAC / WAV / DSF / DFF / MP3 / M4A / Ogg Vorbis に対応)");
     return std::unique_ptr<Decoder>(d);
 }
 
@@ -157,7 +175,7 @@ bool op_is_supported_ext(const std::wstring& path) {
     size_t dot = path.find_last_of(L'.');
     if (dot == std::wstring::npos) return false;
     const wchar_t* e = path.c_str() + dot;
-    static const wchar_t* exts[] = { L".flac", L".fla", L".wav", L".dsf", L".dff", L".oga" };
+    static const wchar_t* exts[] = { L".flac", L".fla", L".wav", L".dsf", L".dff", L".oga", L".mp3", L".m4a", L".ogg" };
     for (auto x : exts) if (!_wcsicmp(e, x)) return true;
     return false;
 }

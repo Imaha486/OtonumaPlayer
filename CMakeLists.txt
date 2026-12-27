@@ -15,6 +15,7 @@ endif()
 
 add_executable(OtonumaPlayer WIN32
   src/app/main.cpp
+  src/app/playlist.cpp
   src/app/settings_dlg.cpp
   src/player/player.cpp
   src/decode/source.cpp
@@ -23,6 +24,9 @@ add_executable(OtonumaPlayer WIN32
   src/decode/dec_dsd.cpp
   src/decode/dec_cue.cpp
   src/decode/dec_dsd2pcm.cpp
+  src/decode/dec_mp3.cpp
+  src/decode/dec_vorbis.cpp
+  src/decode/dec_mf.cpp
   src/engine/util.cpp
   src/common/lang.cpp
   src/backend/backend_common.cpp
@@ -31,7 +35,7 @@ add_executable(OtonumaPlayer WIN32
   src/backend/be_ks.cpp
   src/backend/be_asio.cpp
   res/app.rc)
-target_link_libraries(OtonumaPlayer ksuser setupapi avrt ole32 oleaut32 uuid winmm shell32 shlwapi advapi32 user32 comctl32 gdi32 comdlg32)
+target_link_libraries(OtonumaPlayer ksuser setupapi avrt ole32 oleaut32 uuid winmm shell32 shlwapi advapi32 user32 comctl32 gdi32 comdlg32 mfuuid)
 if(NOT MSVC)
   target_link_options(OtonumaPlayer PRIVATE -municode)
 endif()

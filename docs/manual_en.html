@@ -29,7 +29,7 @@
 <body>
 <main>
 <h1>OtonumaPlayer Manual</h1>
-<p class="lead">Version 1.3.1 / A plain audio player that plays FLAC and DSD the moment you double-click</p>
+<p class="lead">Version 1.4.0 / A plain audio player that plays FLAC and DSD the moment you double-click</p>
 
 <nav>
 <ul>
@@ -55,7 +55,7 @@
 <p>A player that opens audio files and plays them, and nothing more. There is no library, no album art and no equalizer. It is about as small as Media Player Classic and uses the same kind of keyboard controls.</p>
 <p>The part that hands data to a USB DAC, however, is the same one used in OtonumaASIO. You can choose the output method (WASAPI exclusive, Kernel Streaming, ASIO), how much data is handed over at a time, and how the output thread is woken and prioritized.</p>
 <ul>
-  <li>Formats: <b>FLAC</b>, <b>WAV</b>, <b>DSF</b>, <b>DFF</b> (uncompressed), <b>CUE sheets</b> (BIN+CUE, WAV/FLAC+CUE)</li>
+  <li>Formats: <b>FLAC</b>, <b>WAV</b>, <b>DSF</b>, <b>DFF</b> (uncompressed), <b>MP3</b>, <b>M4A</b> (AAC / Apple Lossless), <b>Ogg Vorbis</b>, <b>CUE sheets</b> (BIN+CUE, WAV/FLAC+CUE), <b>playlists</b> (M3U / M3U8 / PLS / WPL / ZPL / XSPF / ASX / WAX)</li>
   <li>At 100% volume, the file's data reaches the DAC without a single bit changed (no resampling)</li>
   <li>Devices that cannot be driven that way, such as Bluetooth headsets, are played through the Windows mixer (WASAPI shared), like an ordinary player</li>
   <li>No installation. One EXE; settings are stored in <code>OtonumaPlayer.ini</code> in the same folder</li>
@@ -143,6 +143,43 @@
   <tr><td>One file per track, with the pregap at the head of the track's own file (<code>INDEX 00 00:00:00</code> / <code>INDEX 01 00:02:00</code>)</td><td>Playback starts at INDEX 00 (the track starts later by the length of the pregap)</td><td>Playback starts at INDEX 01 (the pregap is skipped)</td></tr>
 </table>
 <p>A pregap inside the same file as the previous track is always played, whatever this setting: skipping it would lose audio and break gapless playback. The pregap before track 1 (a "hidden track") is not played.</p>
+
+<h3 id="lossy">MP3 / M4A / Ogg Vorbis</h3>
+<p>Compressed files are played the same way as FLAC (drop, Open, folders, playlists, gapless, seeking). Title, artist and album are read from the file's tags.</p>
+<table>
+  <tr><th>Extension</th><th>Contents</th><th>Decoded by</th></tr>
+  <tr><td>.mp3</td><td>MP3 (MPEG-1/2 Layer III)</td><td>dr_mp3 (built in)</td></tr>
+  <tr><td>.m4a</td><td>AAC, Apple Lossless (ALAC)</td><td>The decoder that ships with Windows (Media Foundation)</td></tr>
+  <tr><td>.ogg / .oga</td><td>Vorbis, FLAC</td><td>stb_vorbis / dr_flac (built in)</td></tr>
+</table>
+<ul>
+  <li><b>Bit depth</b>: lossy formats (MP3, AAC, Vorbis) have no fixed bit depth, so none is shown. The decoded signal is not rounded to 16 bits; it is handed to the DAC as 24-bit. Apple Lossless is lossless and is passed on at the file's own bit depth, like FLAC.</li>
+  <li><b>M4A uses the Windows decoder.</b> OtonumaPlayer does not contain an AAC decoder. On a PC without Media Foundation (Windows N editions, for example) M4A alone cannot be played until the Media Feature Pack is installed. Protected files (.m4p) cannot be played.</li>
+  <li><b>Gapless</b>: for MP3, padding is removed when the encoder wrote the information (LAME tag). MP3 without it, and AAC, may keep a short silence at the start or end of a track; that is a property of the formats.</li>
+  <li><b>Ogg</b> files containing Vorbis or FLAC are supported. Opus is not.</li>
+  <li>An MP3 without length information is scanned once from start to end when it is opened.</li>
+  <li>The file association still covers only FLAC / WAV / DSF / DFF, so other players keep theirs. To open these by double-click, pick OtonumaPlayer under "Open with" in Explorer.</li>
+</ul>
+
+<h3 id="playlist">Playlist files</h3>
+<p>Drop a playlist made by another player (or choose it with Open) and its tracks are listed <b>in the order written</b>, starting playback from the first. Playlists are read only; OtonumaPlayer does not save or edit them.</p>
+<table>
+  <tr><th>Extension</th><th>Format</th><th>Track names</th></tr>
+  <tr><td>.m3u / .m3u8</td><td>M3U (one track per line; exported by most players)</td><td>The name on an <code>#EXTINF</code> line is shown when present</td></tr>
+  <tr><td>.pls</td><td>PLS (Winamp and others)</td><td><code>TitleN=</code></td></tr>
+  <tr><td>.wpl / .zpl</td><td>Windows Media Player / Zune</td><td>File name</td></tr>
+  <tr><td>.xspf</td><td>XSPF (VLC and others)</td><td><code>&lt;title&gt;</code></td></tr>
+  <tr><td>.asx / .wax</td><td>Windows Media redirector</td><td><code>&lt;title&gt;</code></td></tr>
+</table>
+<ul>
+  <li><b>Relative paths</b> are resolved from the playlist's own folder. Absolute paths (<code>C:\...</code>), UNC paths, <code>file:///...</code> URLs (including percent-encoded names) and <code>/</code> separators are all accepted.</li>
+  <li><b>Text encoding</b> is detected: a BOM is honoured; otherwise the file is read as UTF-8 if it is valid UTF-8, and as the Windows default code page if not. <code>.m3u8</code> is UTF-8.</li>
+  <li><b>Folders, CUE sheets and other playlists</b> listed inside a playlist are expanded in place.</li>
+  <li>These entries are <b>skipped</b>, and the status line reports how many: files that cannot be found, online locations such as <code>http://</code> (there is no streaming), and unsupported formats (WMA and so on).</li>
+  <li>A track listed twice appears once.</li>
+  <li>When a folder is dropped, playlist files inside it are ignored (only audio files and CUE sheets are listed, in name order, so tracks do not appear twice).</li>
+  <li>Playlists are not part of the file association, so other players keep theirs. To open one by double-click, pick OtonumaPlayer under "Open with" in Explorer.</li>
+</ul>
 
 <h2 id="screen">Reading the screen</h2>
 <p>The black area shows, from the top: the title (or file name if there is no tag), artist / album, the file format and the output device. With <b>View &gt; Details</b> on, these lines are added.</p>
@@ -272,7 +309,7 @@
 
 <div class="param">
 <h3>Fall back to WASAPI exclusive if KS fails</h3>
-<p>On by default. Turn it off when you want to compare KS only and must not end up on WASAPI without noticing; then a failure moves on to the next device preset or shows an error.</p>
+<p>On by default. When KS cannot be opened, the <b>same device</b> is reopened with WASAPI exclusive (the Windows audio endpoint whose name contains the KS device name). If the device is not connected there is no fallback, and the next device preset is tried. Turn this off to compare KS alone, when silently ending up on WASAPI would be a problem; a failure then moves on to the next device preset, and an error is shown if none can be opened.</p>
 </div>
 
 <h2 id="templates">Tuning templates</h2>
@@ -310,7 +347,7 @@
 <ul>
   <li>No resampling with WASAPI exclusive, KS or ASIO. A track at a rate the DAC does not accept cannot be opened by that preset (a WASAPI shared preset will play it).</li>
   <li>Output is 2 channels. Mono is sent to both; from 3 or more channels only the first two are played.</li>
-  <li>MP3, AAC, ALAC, WavPack and DST-compressed DFF are not supported.</li>
+  <li>Opus, WMA, WavPack and DST-compressed DFF are not supported.</li>
   <li>CUE sheets are for PCM only (BIN, WAV, FLAC). CUE for DSD files, CUE embedded in FLAC and other image formats (CCD, MDS) are not supported.</li>
   <li>Tags in DSF files (ID3) are not read; the file name is shown.</li>
   <li>The track list cannot be saved or reordered. No shuffle, repeat, album art or equalizer. Track lengths are not shown in the list.</li>
@@ -336,7 +373,7 @@
 <p>Open <code>OtonumaPlayer.sln</code> in Visual Studio 2026 ("Desktop development with C++") and build <code>Release | x64</code>. The result is <code>bin\x64\Release\OtonumaPlayer.exe</code>. No external libraries are needed.</p>
 
 <h2>License</h2>
-<p>MIT License. FLAC decoding uses dr_flac (David Reid, public domain / MIT-0). The ASIO interface definitions are written from scratch without the Steinberg SDK. ASIO is a trademark of Steinberg Media Technologies GmbH.</p>
+<p>MIT License. FLAC decoding uses dr_flac and MP3 decoding uses dr_mp3 (both by David Reid, public domain / MIT-0); Ogg Vorbis decoding uses stb_vorbis (Sean Barrett, public domain / MIT). M4A (AAC / Apple Lossless) is decoded by calling Media Foundation, which ships with Windows. The ASIO interface definitions are written from scratch without the Steinberg SDK. ASIO is a trademark of Steinberg Media Technologies GmbH.</p>
 </main>
 </body>
 </html>

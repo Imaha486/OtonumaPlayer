@@ -30,6 +30,9 @@
     <ClCompile Include="..\src\app\main.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\app\playlist.cpp">
+      <Filter>src\app</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\app\settings_dlg.cpp">
       <Filter>src\app</Filter>
     </ClCompile>
@@ -52,6 +55,15 @@
       <Filter>src\decode</Filter>
     </ClCompile>
     <ClCompile Include="..\src\decode\dec_dsd2pcm.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_mp3.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_vorbis.cpp">
+      <Filter>src\decode</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\decode\dec_mf.cpp">
       <Filter>src\decode</Filter>
     </ClCompile>
     <ClCompile Include="..\src\engine\util.cpp">
@@ -80,6 +92,9 @@
     <ClInclude Include="..\src\app\app.h">
       <Filter>src\app</Filter>
     </ClInclude>
+    <ClInclude Include="..\src\app\playlist.h">
+      <Filter>src\app</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\player\player.h">
       <Filter>src\player</Filter>
     </ClInclude>
@@ -87,6 +102,9 @@
       <Filter>src\decode</Filter>
     </ClInclude>
     <ClInclude Include="..\src\decode\dr_flac.h">
+      <Filter>src\decode</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\decode\dr_mp3.h">
       <Filter>src\decode</Filter>
     </ClInclude>
     <ClInclude Include="..\src\engine\ring.h">

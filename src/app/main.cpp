@@ -4,6 +4,7 @@
 // 子コントロールは使わず、全部このウインドウに自前で描く (キー操作が常にこのウインドウに届く)。
 #include "../common/lang.h"
 #include "app.h"
+#include "playlist.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -268,10 +269,37 @@ const wchar_t* end_mode_name(int m) {
 
 void fit_window_to_list(int count);
 
+// プレイリストを開いたときに飛ばした曲の数 (画面に知らせるため)
+struct PlSkip { int missing = 0, url = 0, unsupported = 0; };
+
+// プレイリストファイルを読んで、書かれた順に曲を並べる。中身はファイル・フォルダ・CUE・別のプレイリストのどれでもよい。
+// seen は読んだプレイリスト (自分自身を指す輪になっていても止まるように)。
+bool add_playlist(const std::wstring& pl, std::vector<PlItem>& out, std::vector<std::wstring>& refs, std::vector<std::wstring>& seen,
+                  PlSkip& skip, int depth = 0) {
+    std::wstring k = lower(pl);
+    if (depth > 4 || std::find(seen.begin(), seen.end(), k) != seen.end()) return true;
+    seen.push_back(k);
+    std::vector<PlaylistEntry> ents; int urls = 0;
+    if (!op_read_playlist(pl, ents, &urls)) return false;
+    skip.url += urls;
+    for (auto& e : ents) {
+        if (out.size() > 20000) break;
+        DWORD a = GetFileAttributesW(e.path.c_str());
+        if (a == INVALID_FILE_ATTRIBUTES) { skip.missing++; continue; }
+        if (a & FILE_ATTRIBUTE_DIRECTORY) collect_folder(e.path, out);
+        else if (op_is_playlist_ext(e.path)) add_playlist(e.path, out, refs, seen, skip, depth + 1);
+        else if (has_ext(e.path, L".cue")) add_cue(e.path, out, &refs);
+        else if (op_is_supported_ext(e.path)) out.push_back({ e.path, e.title.empty() ? file_name(e.path) : e.title });
+        else skip.unsupported++;
+    }
+    return true;
+}
+
 // ファイルやフォルダ (複数可) を開く。append なら今のリストの後ろに足す (再生は止めない)。
 void open_items(const std::vector<std::wstring>& items, bool append) {
     std::vector<PlItem> found; std::vector<std::wstring> refs, cues;
     std::wstring cueErr;
+    std::vector<std::wstring> seenPl; PlSkip skip; bool hadPlaylist = false;
     auto take_cue = [&](const std::wstring& cue) {
         std::wstring k = lower(cue);
         if (std::find(cues.begin(), cues.end(), k) != cues.end()) return true;   // BIN と CUE を一緒に渡されたとき用
@@ -285,6 +313,10 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) collect_folder(p, found);
         else if (has_ext(p, L".cue")) take_cue(p);
+        else if (op_is_playlist_ext(p)) {
+            hadPlaylist = true;
+            if (!add_playlist(p, found, refs, seenPl, skip)) cueErr = TR(L"プレイリストを読めません");
+        }
         else if (has_ext(p, L".bin") || has_ext(p, L".img")) {
             // BIN だけ渡されたら、同じ名前の CUE を探す
             size_t d = p.find_last_of(L'.');
@@ -297,7 +329,24 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
     // CUE と、その CUE が指すファイルを一緒に渡されたときは CUE のほうだけ使う
     found.erase(std::remove_if(found.begin(), found.end(), [&](const PlItem& x) {
         return !op_is_cue_vpath(x.path) && std::find(refs.begin(), refs.end(), lower(x.path)) != refs.end(); }), found.end());
-    if (found.empty()) { osd(cueErr.empty() ? TR(L"再生できるファイルが見つかりません") : cueErr); return; }
+    if (hadPlaylist) {
+        // 同じ曲が 2 回書かれていたら 1 つにする (リストは曲の場所で「いまどこ」を見分けているため)
+        std::vector<std::wstring> keys; std::vector<PlItem> uniq;
+        for (auto& f : found) {
+            std::wstring k = lower(f.path);
+            if (std::find(keys.begin(), keys.end(), k) != keys.end()) continue;
+            keys.push_back(k); uniq.push_back(f);
+        }
+        found.swap(uniq);
+    }
+    const int skipped = skip.missing + skip.url + skip.unsupported;
+    std::wstring skipMsg;
+    if (skipped > 0) {
+        wchar_t b[200];
+        swprintf(b, 200, TR(L"プレイリストの %d 曲を飛ばしました (見つからない %d / ネット上 %d / 非対応の形式 %d)"), skipped, skip.missing, skip.url, skip.unsupported);
+        skipMsg = b;
+    }
+    if (found.empty()) { osd(!skipMsg.empty() ? skipMsg : cueErr.empty() ? TR(L"再生できるファイルが見つかりません") : cueErr); return; }
     g_lastOpenTick = GetTickCount();
     if (append && !g_st.path.empty()) {
         AcquireSRWLockExclusive(&g_plLock);
@@ -307,6 +356,7 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
         ReleaseSRWLockExclusive(&g_plLock);
         fit_window_to_list(n);
         InvalidateRect(g_wnd, nullptr, FALSE);
+        if (!skipMsg.empty()) osd(skipMsg);
         return;
     }
     AcquireSRWLockExclusive(&g_plLock);
@@ -317,6 +367,7 @@ void open_items(const std::vector<std::wstring>& items, bool append) {
     if (found.size() > 1) fit_window_to_list((int)found.size());
     play_path(found[0].path);
     InvalidateRect(g_wnd, nullptr, FALSE);
+    if (!skipMsg.empty()) { osd(skipMsg); g_osdUntil = GetTickCount() + 5000; }
 }
 
 void open_dialog() {
@@ -325,8 +376,10 @@ void open_dialog() {
     std::wstring initDir = dir_name(real_file(g_st.path));
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof of; of.hwndOwner = g_wnd;
-    std::wstring filter = std::wstring(TR(L"音楽ファイル")) + L" (*.flac;*.wav;*.dsf;*.dff;*.cue)";
-    filter.push_back(L'\0'); filter += L"*.flac;*.fla;*.wav;*.dsf;*.dff;*.cue"; filter.push_back(L'\0');
+    std::wstring filter = std::wstring(TR(L"音楽ファイル")) + L" (*.flac;*.wav;*.dsf;*.dff;*.mp3;*.m4a;*.ogg;*.cue;*.m3u ...)";
+    filter.push_back(L'\0'); filter += L"*.flac;*.fla;*.wav;*.dsf;*.dff;*.mp3;*.m4a;*.ogg;*.oga;*.cue;*.m3u;*.m3u8;*.pls;*.wpl;*.zpl;*.xspf;*.asx;*.wax"; filter.push_back(L'\0');
+    filter += std::wstring(TR(L"プレイリスト")) + L" (*.m3u;*.m3u8;*.pls;*.wpl;*.zpl;*.xspf;*.asx;*.wax)";
+    filter.push_back(L'\0'); filter += L"*.m3u;*.m3u8;*.pls;*.wpl;*.zpl;*.xspf;*.asx;*.wax"; filter.push_back(L'\0');
     filter += std::wstring(TR(L"すべてのファイル")) + L" (*.*)"; filter.push_back(L'\0'); filter += L"*.*"; filter.push_back(L'\0');
     of.lpstrFilter = filter.c_str();
     of.lpstrFile = file; of.nMaxFile = (DWORD)(sizeof file / sizeof file[0]);
@@ -628,7 +681,8 @@ std::wstring rate_text(const SrcInfo& s) {
         int mult = (int)(s.rate / 44100.0 + 0.5);
         swprintf(b, 96, L"%ls  DSD%d (%.4g MHz) / 1 bit / %d ch", s.codec.c_str(), mult, s.rate / 1e6, s.channels);
     } else {
-        swprintf(b, 96, L"%ls  %.6g kHz / %d bit%ls / %d ch", s.codec.c_str(), s.rate / 1000.0, s.bits, s.isFloat ? L" float" : L"", s.channels);
+        if (s.lossy) swprintf(b, 96, L"%ls  %.6g kHz / %d ch", s.codec.c_str(), s.rate / 1000.0, s.channels);   // 圧縮音源にビット数は無い
+        else swprintf(b, 96, L"%ls  %.6g kHz / %d bit%ls / %d ch", s.codec.c_str(), s.rate / 1000.0, s.bits, s.isFloat ? L" float" : L"", s.channels);
     }
     return b;
 }
@@ -705,7 +759,7 @@ void draw_info(HDC dc) {
     if (g_st.path.empty()) {
         text(L"OtonumaPlayer", g_fontBig, cMain);
         y += S(4);
-        text(TR(L"FLAC / WAV / DSF / DFF ・CUE やフォルダをここへドロップするか、Ctrl+O で開きます。"), g_fontInfo, cSub, true);
+        text(TR(L"FLAC / WAV / DSF / DFF / MP3 / M4A / OGG・CUE・プレイリストやフォルダをここへドロップするか、Ctrl+O で開きます。"), g_fontInfo, cSub, true);
         text(TR(L"Space: 再生/一時停止   ←→: 10 秒移動   ↑↓・ホイール: 音量   O: 設定"), g_fontInfo, cDim, true);
         if (!g_st.lastError.empty()) { y += S(4); text(g_st.lastError, g_fontInfo, cErr, true); }
         return;

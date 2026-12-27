@@ -1,4 +1,4 @@
-// decoder.h - 音楽ファイルの読み取り (FLAC / WAV / DSF / DFF)
+// decoder.h - 音楽ファイルの読み取り (FLAC / WAV / DSF / DFF / MP3 / M4A / Ogg Vorbis)
 #pragma once
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -31,8 +31,9 @@ struct SrcInfo {
     int channels = 2;
     int bits = 16;            // PCM の量子化ビット数 (DSD は 1)
     bool isFloat = false;
+    bool lossy = false;       // 圧縮音源 (MP3 / AAC / Vorbis)。ビット数は決まっていないので bits は目安 (24)
     uint64_t total = 0;       // PCM: フレーム数 / DSD: チャンネルあたりのバイト数 (1 バイト = 8 サンプル)
-    std::wstring codec;       // "FLAC" "WAV" "DSF" "DFF"
+    std::wstring codec;       // "FLAC" "WAV" "DSF" "DFF" "MP3" "AAC" "ALAC" "Vorbis"
     std::wstring title, artist, album;
     bool converted = false;   // DSD を PCM に変換して渡している
     // 再生位置の単位 (PCM: 1 フレーム, DSD: 1 バイト) が 1 秒にいくつあるか
@@ -58,6 +59,17 @@ Decoder* op_new_flac(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_wav(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_dsf(std::unique_ptr<ByteSource>& src, std::wstring& err);
 Decoder* op_new_dff(std::unique_ptr<ByteSource>& src, std::wstring& err);
+Decoder* op_new_mp3(std::unique_ptr<ByteSource>& src, std::wstring& err);      // dr_mp3
+Decoder* op_new_vorbis(std::unique_ptr<ByteSource>& src, std::wstring& err);   // stb_vorbis
+Decoder* op_new_m4a(std::unique_ptr<ByteSource>& src, std::wstring& err);      // Windows の Media Foundation (AAC / Apple Lossless)
+
+// 浮動小数 (±1.0) のサンプルを上位詰め 32bit にする (圧縮音源のデコード結果用。範囲を超えた分は頭打ち)
+inline void op_float_to_s32(const float* in, int32_t* out, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        double v = (double)in[i] * 2147483648.0;
+        out[i] = v >= 2147483647.0 ? 2147483647 : v <= -2147483648.0 ? (int32_t)(-2147483647 - 1) : (int32_t)(v < 0 ? v - 0.5 : v + 0.5);
+    }
+}
 
 // ---- CUE シート ----
 // CUE の 1 トラックは「CUE のパス*トラック番号」(例: C:\\music\\album.cue*03) という名前で扱う。

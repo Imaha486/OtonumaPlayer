@@ -29,7 +29,7 @@
 <body>
 <main>
 <h1>OtonumaPlayer マニュアル</h1>
-<p class="lead">バージョン 1.3.1 ／ FLAC・DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー</p>
+<p class="lead">バージョン 1.4.0 ／ FLAC・DSD をダブルクリックですぐ鳴らすための、素朴な音楽プレーヤー</p>
 
 <nav>
 <ul>
@@ -54,7 +54,7 @@
 <p>音楽ファイルを開いて鳴らす、それだけのプレーヤーです。ライブラリ管理、アルバム画像、イコライザーはありません。Media Player Classic と同じくらい小さく、キー操作も同じ感覚で使えます。</p>
 <p>その一方で、USB-DAC へデータを渡す部分は OtonumaASIO と同じものを積んでいます。出力方式 (WASAPI 排他・Kernel Streaming・ASIO)、1 回に渡す量、スレッドの起こし方や優先度までを細かく選べます。</p>
 <ul>
-  <li>対応形式: <b>FLAC</b>、<b>WAV</b>、<b>DSF</b>、<b>DFF</b> (非圧縮)、<b>CUE シート</b> (BIN+CUE、WAV/FLAC+CUE)</li>
+  <li>対応形式: <b>FLAC</b>、<b>WAV</b>、<b>DSF</b>、<b>DFF</b> (非圧縮)、<b>MP3</b>、<b>M4A</b> (AAC / Apple Lossless)、<b>Ogg Vorbis</b>、<b>CUE シート</b> (BIN+CUE、WAV/FLAC+CUE)、<b>プレイリスト</b> (M3U / M3U8 / PLS / WPL / ZPL / XSPF / ASX / WAX)</li>
   <li>音量 100% のときは、ファイルのデータを 1 ビットも変えずに DAC へ渡します (リサンプルなし)</li>
   <li>Bluetooth ヘッドセットなど、そうした渡し方ができない機器では、Windows のミキサー経由 (WASAPI 共有) でふつうのプレーヤーとして鳴らせます</li>
   <li>インストール不要。EXE 1 つで動き、設定は同じフォルダの <code>OtonumaPlayer.ini</code> に保存します</li>
@@ -96,6 +96,7 @@
 <ul>
   <li>フォルダをウインドウへドロップする (中の対応ファイルを全部。サブフォルダも含めます)</li>
   <li>CUE ファイル (または CUE と同じ名前の BIN) をドロップする</li>
+  <li>プレイリストファイル (M3U など) をドロップする、または「開く」で選ぶ</li>
   <li>複数のファイルをドロップする、または「開く」で複数選ぶ</li>
   <li>エクスプローラーで複数のファイルを選んで開く</li>
   <li><code>OtonumaPlayer.exe</code> のアイコンにフォルダをドロップする</li>
@@ -140,6 +141,41 @@
 </table>
 <p>同じファイルの中にあるプリギャップ (上の「前の曲の末尾に含まれる」分) は、この設定に関係なく常に再生します。飛ばすと音が欠けてギャップレスにならないためです。なお、1 曲目より前のプリギャップ (いわゆる隠しトラック) は再生しません。</p>
 
+<h3 id="lossy">MP3 / M4A / Ogg Vorbis</h3>
+<p>圧縮音源も、FLAC などと同じ操作で再生できます (ドロップ、「開く」、フォルダ、プレイリスト、ギャップレス、シーク)。曲名・アーティスト・アルバムはファイルのタグから読みます。</p>
+<table>
+  <tr><th>拡張子</th><th>中身</th><th>読み取りに使うもの</th></tr>
+  <tr><td>.mp3</td><td>MP3 (MPEG-1/2 Layer III)</td><td>dr_mp3 (このソフトに内蔵)</td></tr>
+  <tr><td>.m4a</td><td>AAC、Apple Lossless (ALAC)</td><td>Windows に標準で入っているデコーダー (Media Foundation)</td></tr>
+  <tr><td>.ogg / .oga</td><td>Vorbis、FLAC</td><td>stb_vorbis / dr_flac (このソフトに内蔵)</td></tr>
+</table>
+<ul>
+  <li><b>ビット数の表示</b>: 圧縮音源 (MP3・AAC・Vorbis) には決まったビット数が無いので、画面には出しません。デコードした結果は 16 bit に丸めず、24 bit 相当で DAC へ渡します。Apple Lossless は可逆なので、FLAC と同じくファイルのビット数のまま渡します。</li>
+  <li><b>M4A は Windows のデコーダーを使います。</b>このソフトには AAC のデコーダーを入れていません。そのため、Windows の N エディションなど Media Foundation が入っていない PC では M4A だけ再生できません (「メディア機能パック」を入れると再生できます)。iTunes Store の古い保護つきファイル (.m4p) は再生できません。</li>
+  <li><b>ギャップレス</b>: MP3 は、エンコーダーが書き込んだ情報 (LAME タグ) があれば前後の余白を取り除きます。情報が無い MP3 と AAC は、曲の頭や終わりにわずかな無音が残ることがあります (形式そのものの性質です)。</li>
+  <li><b>Ogg</b> は中身が Vorbis か FLAC のものに対応します。Opus は再生できません。</li>
+  <li>長さの情報が入っていない MP3 は、開くときにファイル全体を一度たどって長さを調べます。</li>
+  <li>「関連付け」の対象は FLAC / WAV / DSF / DFF のままです (ほかのプレーヤーの関連付けを奪わないため)。ダブルクリックで開きたい場合は、エクスプローラーの「プログラムから開く」で OtonumaPlayer を選んでください。</li>
+</ul>
+<h3 id="playlist">プレイリストファイル</h3>
+<p>ほかのプレーヤーで作ったプレイリストを、ドロップするか「開く」で選ぶと、<b>書かれている順に</b>トラックリストへ並べて 1 曲目から再生します。読むだけで、プレイリストの保存や編集はできません。</p>
+<table>
+  <tr><th>拡張子</th><th>形式</th><th>曲名の扱い</th></tr>
+  <tr><td>.m3u / .m3u8</td><td>M3U (多くのプレーヤーが書き出せる、1 行 1 曲の形式)</td><td><code>#EXTINF</code> の行があれば、その曲名をリストに出します</td></tr>
+  <tr><td>.pls</td><td>PLS (Winamp など)</td><td><code>TitleN=</code> を使います</td></tr>
+  <tr><td>.wpl / .zpl</td><td>Windows Media Player / Zune</td><td>ファイル名を出します</td></tr>
+  <tr><td>.xspf</td><td>XSPF (VLC など)</td><td><code>&lt;title&gt;</code> を使います</td></tr>
+  <tr><td>.asx / .wax</td><td>Windows Media のリダイレクタ</td><td><code>&lt;title&gt;</code> を使います</td></tr>
+</table>
+<ul>
+  <li><b>相対パス</b>はプレイリストのあるフォルダから探します。<code>C:\...</code> の絶対パス、<code>\\サーバー\共有\...</code>、<code>file:///...</code> (日本語を % で書いたものを含む)、区切りが <code>/</code> のものも読めます。</li>
+  <li><b>文字コード</b>は自動で見分けます: BOM があればそれに従い、無ければ UTF-8 として正しいなら UTF-8、そうでなければ Windows の既定の文字コード (日本語の Windows ならシフト JIS)。<code>.m3u8</code> は UTF-8 です。</li>
+  <li>プレイリストの中に<b>フォルダ・CUE・別のプレイリスト</b>が書かれていれば、その場で展開します。</li>
+  <li>次のものは<b>飛ばして</b>、何曲飛ばしたかを下の欄に出します: 見つからないファイル、<code>http://</code> などネット上の場所 (ストリーミングはできません)、対応していない形式 (WMA など)。</li>
+  <li>同じ曲が 2 回書かれている場合は 1 つにまとめます。</li>
+  <li>フォルダをドロップしたときは、中にあるプレイリストファイルは使いません (曲が二重に並ぶのを避けるため、音楽ファイルと CUE だけを名前順に並べます)。</li>
+  <li>「関連付け」の対象には入れていません (ほかのプレーヤーの関連付けを奪わないため)。ダブルクリックで開きたい場合は、エクスプローラーの「プログラムから開く」で OtonumaPlayer を選んでください。</li>
+</ul>
 <h2 id="screen">画面の見方</h2>
 <p>黒い欄には上から、曲名 (タグがなければファイル名)、アーティスト / アルバム、ファイルの形式、出力先のデバイスが出ます (トラックリストがあるときは形式と出力先を 1 行にまとめます)。<b>表示 → 詳細情報</b> をオンにすると、さらに次の行が出ます。</p>
 <table>
@@ -270,7 +306,7 @@
 
 <div class="param">
 <h3>KS で開けないときは WASAPI 排他に切り替える</h3>
-<p>既定オン。KS だけで比べたいとき (知らないうちに WASAPI になっていては困るとき) はオフにしてください。オフだと、開けない場合はエラーを表示して止まります。</p>
+<p>既定オン。KS で開けなかったとき、<b>同じ機器</b>を WASAPI 排他で開き直します (Windows の音声デバイスの名前に、KS デバイスの名前が含まれるものを探します)。機器がつながっていないときは切り替えず、次のデバイスプリセットへ進みます。KS だけで比べたいとき (知らないうちに WASAPI になっていては困るとき) はオフにしてください。オフだと、開けない場合は次のデバイスプリセットへ進み、どれも開けなければエラーを表示して止まります。</p>
 </div>
 
 <h2 id="presets">調整のひな形</h2>
@@ -309,7 +345,7 @@
 <ul>
   <li>WASAPI 排他・KS・ASIO ではリサンプルをしません。DAC が受け付けないサンプルレートの曲は、そのプリセットでは開けません (WASAPI 共有のプリセットがあればそちらで鳴ります)。</li>
   <li>出力は 2ch です。モノラルは左右に同じ音を出し、3ch 以上は先頭の 2ch だけを出します。</li>
-  <li>MP3・AAC・ALAC・WavPack・DST 圧縮の DFF は読めません。</li>
+  <li>Opus・WMA・WavPack・DST 圧縮の DFF は読めません。</li>
   <li>CUE は PCM (BIN・WAV・FLAC) だけです。DSD ファイルの CUE、CUE を埋め込んだ FLAC、CCD / MDS などほかのイメージ形式は読めません。</li>
   <li>DSF のタグ (ID3) は読みません。ファイル名を表示します。</li>
   <li>トラックリストの保存・並べ替え、シャッフル、リピート、アルバム画像、イコライザーはありません。リストに曲の長さは出ません。</li>
@@ -335,7 +371,7 @@
 <p>Visual Studio 2026 (「C++ によるデスクトップ開発」) で <code>OtonumaPlayer.sln</code> を開き、<code>Release | x64</code> でビルドします。<code>bin\x64\Release\OtonumaPlayer.exe</code> ができます。外部ライブラリは要りません。</p>
 
 <h2>ライセンス</h2>
-<p>MIT License。FLAC の読み取りに dr_flac (David Reid、public domain / MIT-0) を使っています。ASIO のインターフェース定義は Steinberg SDK を使わない自前のものです。ASIO は Steinberg Media Technologies GmbH の商標です。</p>
+<p>MIT License。FLAC の読み取りに dr_flac、MP3 の読み取りに dr_mp3 (どちらも David Reid、public domain / MIT-0)、Ogg Vorbis の読み取りに stb_vorbis (Sean Barrett、public domain / MIT) を使っています。M4A (AAC / Apple Lossless) は Windows 標準の Media Foundation を呼び出して読みます。ASIO のインターフェース定義は Steinberg SDK を使わない自前のものです。ASIO は Steinberg Media Technologies GmbH の商標です。</p>
 </main>
 </body>
 </html>
